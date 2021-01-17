@@ -26,9 +26,22 @@ void ArrayNew() {
 	delete[] a; 
 }
 
+// placement new placement new 允许我们将object建构于allocated memory中。没有所谓placement delete,因为的placement
+// new 根本就没分配memory
+
+#include<string>
+void replacementNew() {
+	char* buf = new char(sizeof(std::string) * 3);
+	std::string* s = new(buf)std::string("H", "1");
+	
+		
+	delete[] buf;
+
+}
 int main() {
 	//memoryPri();
-	ArrayNew();
-	
+	//ArrayNew();
+	replacementNew();
+
 	return 0;
 }
