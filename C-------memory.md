@@ -59,9 +59,18 @@ namespace test1 {
 			std::cout << "dctor.this= " << this << " id= " << _id << "\n";
 		}
 
-		// virtual
+		// virtual 
+		/*
+			new 对应的函数第一个参数的必须是size_t，其余参数以new所指定的placement arguments 为初值
+			出现于new(...)小括号内的就是placement arguments
+			delete 跟new的function一定要的对应
+		*/
 		static void* operator new(size_t size);
+		static void* operator new(size_t size, void* start);
+		static void* operator new(size_t size, long extra);
 		static void operator delete(void* pdead, size_t size);
+		static void operator delete(void* pdead, void* start);
+		static void operator delete(void* pdead, long extra);
 		static void* operator new[](size_t size);
 		static void operator delete[](void* pdead, size_t size);
 	};
@@ -74,10 +83,25 @@ namespace test1 {
 		return p;
 	}
 
+	void* Foo::operator new(size_t size, void* start) {
+		return start;
+	}
+
+	void* Foo::operator new(size_t size, long extra) {
+		return malloc(size + extra);
+	}
+
 	void Foo::operator delete(void* pdead, size_t size){
 		std::cout << "Foo::operator delete" << "\n";
 	}
 
+	void Foo::operator delete(void* pdead, void* start) {
+		std::cout << "Foo::operator delete(void* pdead, void* start)" << "\n";
+	}
+
+	void Foo::operator delete(void* pdead, long extra) {
+		std::cout << "Foo::operator delete(void* pdead, long extra)" << "\n";
+	}
 	void* Foo::operator new[](size_t size) {
 		Foo* p = (Foo*)malloc(size);
 
