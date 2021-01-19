@@ -758,3 +758,160 @@ int fcloseall(void);
 #include<stdio.h>
 int fgetc(FILE* stream); 
 此函数会从stream读取下一个字符，把它从unsigned char转型成int并返回。转型的目的时提供足够的空间给end-of-file或错误通知；fgetc()的返回必须存放在int变量中。将它存放在char变量中是一种常见但危险的错误。
+
+将字符放回: 标准I/O 提供了一个函数来将一个字符退回流
+#include<stdio.h>
+int ungetc(int c, FILE* stream);
+调用此函数就可以把c（会被转型成unsigned ）推回stream. 执行成功时会返回c,执行失败时会返回EOF.
+
+--eg:
+#include<stdio.h>
+
+int main(void){
+        printf("EOF==%d\n", EOF);
+
+        FILE* stream;
+        int c;
+        stream = fopen("/home/zcw/C++/test.txt", "r");
+        if(!stream)
+                perror("fopen");
+
+        c = fgetc(stream);
+        if(c==EOF)
+                perror("fgetc");
+        else
+                printf("c = %c\n", (char) c);
+
+        c = ungetc(c, stream);
+        if(c==EOF)
+                perror("ungetc");
+        else
+                printf("ungetc c= %c\n", (char) c);
+
+        //read again
+         c = fgetc(stream);
+        if(c==EOF)
+                perror("fgetc");
+        else
+                printf("c = %c\n", (char) c);
+
+
+}
+
+-- 2. 读取一整行
+#include<stdio.h>
+char* fgets(char* str, int size, FILE* stream);
+此函数会从stream读取size-1个字节并且将结果存在str.
+
+eg:
+#include<sys/types.h>
+#include<sys/stat.h>
+#include<fcntl.h>
+#include<stdio.h>
+#include<unistd.h>
+#include<limits.h> // 它是POSIX行操作接口所能处理的输入行的最大尺寸。 linux的C链接库并无此类类限制--输入行可以是任何尺寸。：
+int main()
+{
+        off_t fileSize;
+        FILE* stream;
+        int fd;
+        char buf[LINE_MAX];
+
+        fd = open("/home/zcw/C++/test.txt", O_RDONLY);
+        if(fd == -1)
+                perror("open fd error");
+
+        fileSize = lseek(fd, (off_t)0, SEEK_END);
+        if (fileSize == (off_t) -1)
+                perror("lseek error");
+
+        if ( lseek(fd, (off_t) 0, SEEK_SET) == (off_t) -1 )
+                perror("lseek  SEEK_SET error");
+
+        printf("fileSize = %d\n", (int) fileSize);
+
+        stream = fdopen(fd, "r");
+        if(!stream)
+                perror("fdopen error");
+
+        printf("LINE_MAX = %d\n", LINE_MAX);
+
+        // 注意!!! fgets 读取到一个EOF或一个newline字符后，便会停止读取的动作。
+        if(!fgets(buf, LINE_MAX, stream))
+                perror("fgets error");
+
+        for(int i = 0; i < (int) fileSize; i++)
+                printf("buf[i] = %c\n", buf[i]);
+
+        return 0;
+}
+
+
+--3. 读取二进制数据
+#include<stdio.h>
+size_t fread(void* buf, size_t size, size_t nr, FILE* stream);
+fread() 可从stream将数据读取到buf所指向的缓冲区，所读取的字节数目由size*nr来决定（数据中共有nr个元素, 每个元素具有size个字节）。文件指针会前进实际所读取到字节数。
+执行成功时，fread()会返回所读取到的元素数目（而不是字节数目）。执行失败时，它会返回一个小于nr的值，指出发生了错误或EOF。
+
+-- 
+因为变量大小，对齐，补白以及字节顺序的不同，一个应用程序缩写如的二进制数据未必可以被不同的应用程序所读取，或者未必可以被不同机器上的相同应用程序所读取。
+
+对齐问题：所有机器架构都会有数据对齐的需求。程序设计者往往会把内存想成一个由字节所构成的数组。然而。我们的处理器对内存进行读写操作时并不会使用字节大小的块。事实上，处理器会使用特定的粒度，例如以2，4
+8字节来访问内存。由于每个进程的地址空间均以地址0开始，进程必须从其值为粒度整数倍的地址开始访问。 ！访问未对齐的数据将付出各种代价。这取决于机器的架构
+ 
+---- 和读取操作一样，标准C链接库定义了许多函数用于写入一个已打开的流。
+---三种基本的写入操作: 写入单一字符，写入一个字符串，以及写入二进制数据。
+
+--1. 写入单一字符:
+#include<stdio.h>
+int fputc(int c, FILE* stream);
+fputc()函数会将参数c(转型成unsighed char)写入stream所指向的流。执行成功时，它会返回c;执行失败时，它会返回EOF并且为errno设定适当的值。
+#include<stdio.h>
+
+int main()
+{
+        FILE* stream;
+        stream = fopen("/home/zcw/C++/test.txt", "w");
+        if(!stream)
+                perror("fopen error");
+
+        if(!fputc('a', stream))
+                perror("fputc error");
+
+
+        return 0;
+}
+
+--2. 写入一个字符串
+#include<stdio.h>
+int fputs(cosnt char* str, FILE* stream);
+函数fputs() 可用于将一个字符串写入所指定的流，fputs()会将参数str所指以null分隔的字符串全都写入参数stream所指向的流。 
+执行成功时,fputs()会返回一个非负值;执行失败时，它会返回EOF.
+
+eg:
+#include<stdio.h>
+
+int main()
+{
+        FILE* stream;
+        int ret;
+        stream = fopen("/home/zcw/C++/test.txt", "a");
+        if(!stream)
+                perror("fopen error");
+        
+        ret = fputs("hello cheer, nice to meet you\n", stream);
+        if(!ret)
+                perror("fputs error");
+
+        // flush dirty data
+        ret = fclose(stream);
+        if(ret == EOF)
+                perror("fclose error");
+
+}
+
+-- 3.写入二进制数据
+#include<stdio.h>
+size_t fwrite(void* buf, size_t size, size_t nr, FILE* stream);
+fwrite()可将参数buf所指向的数据写入参数的stream所指向的流，所写入的字节数目由size*nr来决定(数据中共有nr个元素，每个元素由size个字节)。文件指针会前进实际所写入的字节数目。
+执行成功时，fwrite()会返回所写入的元素数目（而不是字节数目）;执行失败时，它会返回一个小于nr的值，指出发生了错误。
