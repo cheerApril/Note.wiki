@@ -915,3 +915,227 @@ int main()
 size_t fwrite(void* buf, size_t size, size_t nr, FILE* stream);
 fwrite()可将参数buf所指向的数据写入参数的stream所指向的流，所写入的字节数目由size*nr来决定(数据中共有nr个元素，每个元素由size个字节)。文件指针会前进实际所写入的字节数目。
 执行成功时，fwrite()会返回所写入的元素数目（而不是字节数目）;执行失败时，它会返回一个小于nr的值，指出发生了错误。
+
+--------- 使用缓冲式I/O的简单程序 
+-- 此外，请牢记，因为变量太少，对齐等差异，一个应用程序所写入的二进制数据未必可以被其他应用程序读取。也就是说，不同应用程序甚至不同机器上的相同的应用程序，未必能够正确读回fwrite()所写入的数据。
+#include<stdio.h>
+
+int main(){
+        FILE *in, *out;
+        struct pirate {
+                char name[100]; //真实姓名
+                unsigned long booty; // 以英镑为单位
+                unsigned int beard_len; // 以英寸为单位
+        } p, black_beard = {"Edward Teach", 100 , 10000};
+
+        out = fopen("data", "w");
+        if(!out)
+        {
+                perror("fopen out error");
+                return 1;
+        }
+
+        if(!fwrite(&black_beard, sizeof(struct pirate), 1, out))
+        {
+                perror("fwrite error");
+                return 1;
+
+        }
+
+        // fclose 失败的时候返回0
+        if(fclose(out)){
+                perror("fclose out error");
+                return 1;
+        }
+
+        in = fopen("data", "r");
+        if(!in){
+                perror("fopen in error");
+                return 1;
+        }
+
+        if(!fread(&p, sizeof(struct pirate), 1, in)){
+                perror("fread error");
+                return 1;
+        }
+
+        if(fclose(in)){
+                perror("fclose in error");
+                return 1;
+        }
+
+        printf("name = %s, booty = %lu, beard_len = %u \n", p.name, p.booty, p.beard_len);
+
+
+        return 0;
+}
+
+-- 查找一个流
+#include<stdio.h>
+int fseek(FILE* stream, long offset, int whence);
+whence:
+如果whence的值被设为SEEK_SET, 则文件位置会被设成offset;
+如果whence的值被设为SEEK_CUR, 则文件位置会被设成当前位置加上offset;
+如果whence的值被设为SEEK_END, 则文件位置会被设成文件末端加上offset.
+执行成功时，fseek()会返回0，清楚EOF指示器并取消ungetc()所造成的影响（如果有的话）； 发生错误时，它会返回-1 并且将errno设定为适当的值。
+
+#include<stdio.h>
+int fsetpos(FILE* stream, fpos_t* pos);
+此函数会将stream的流位置设成pos，它的功能如同将whence参数设为SEEK_SET的fseek(). 执行成功时，它会返回0; 否则，它会返回-1并且将errno设定成适当的值。
+！！ 之所以提供此函数, 只是因为的其他(非Unix)的平台具有复杂的数据类型可以表示流的位置。在其他平台上，如果C的long数据类型不够使用，此函数是将流位置设成任意值的唯一方法。如果想让你的Linux应用程序
+移植到所有可能的平台上， 就不应该让它们使用此接口。
+
+#include<stdio.h>
+void rewind(FILE* stream);
+会将位置重新定成流的开头。注意， rewind()没有返回值，因此无法直接传达错误的情况。想要确定发生错误的调用者，调用此函数之前应该先清除errno,以便事后检查变量是否为非零值。
+error = 0;
+rewind(stream);
+if(errno)
+	//handle error
+
+-- 取得当前流位置
+#include<stdio.h>
+long ftell(FILE* stream);
+执行成功，返回stream的当前流位置;执行错误时，它会返回-1并且将errno设定为适当的值。
+
+#include<stdioh.h>
+int fgetpos(FILE* stream, fpos_t* pos);
+执行成功时，fgetpos()会返回0并且将stream的当前流位置放于pos; 执行失败时,它会返回-1 并且将errno设定成适当的值。
+
+-- 刷新一个流:
+#inclde<stdio.h>
+int fflush(FILE* stream)
+用于将用户缓冲区写出到内核，以确保经write()写入至流所有数据可以被刷新
+如果stream为NULL, 则进程中所打开的所有输入流均会被刷新。执行成功时，fflush会返回0;执行失败时，它会返回EOF并且将errno设定成适当的值。
+
+fflush()仅会将用户缓冲式数据写出值内核缓冲区。如果不使用用户缓冲机制而直接使用write()，效果是一样的。这并不会保证数据会被实际提交给任何存储媒介。最有可能的做法是，你会想再调用fflush()之后紧接着调用fsync(); 
+也就是先将用户缓冲区写出至内核，再将内核的缓冲区写出至磁盘。
+
+-- 错误与EOF
+有些标准I/O接口，无法有效地将执行失败的情况传达给调用者，因为它们没有提供任何机制用于区分错误与EOF。
+
+#include<stdio.h>
+int ferror(FILE* stream);
+用于测试stream之上是否设定了错误指示器, 错误指示器由其他标准I/O接口所设定，用于反映错误状态。如果设定了指示器，则此函数会返回一个非零值，否则返回0
+
+#include<stdio.h>
+int feof(FILE* stream);
+用于测试stream之上是否设定了EOF指示器，EOF由其他标准I/O接口所设定，于反映文件的末端。如果设定了指示器，则此函数会返回一个非零值，否则返回0
+
+#include<stdio.h>
+void clearerr(FILE* stream)
+用于清除stream之上的错误与EOF指示器。此函数没有返回值，而且也不会失败。你应该再检查错误与EOF指示器之后调用clearerr(), 因为你无法在是否挽回被清除的指示器。
+
+eg:
+#include<stdio.h>
+int main()
+{
+        FILE* stream;
+        stream = fopen("data", "w");
+        if(!stream){
+                perror("fopen error");
+                return 1;
+        }
+
+        if(ferror(stream))
+                printf("stream set error \n ");
+
+        if(feof(stream))
+                printf("stream set EOF\n");
+
+        clearerr(stream);
+
+        if(ferror(stream))
+                printf("stream set error \n ");
+
+        if(feof(stream))
+                printf("stream set EOF\n");
+
+        return 0;
+}
+
+
+-- 取得相应的文件描述符
+#include<stdio.h>
+int fileno(FILE* stream)
+可以用此函数获得支持流的文件描述符fd, 执行成功时，fileno()会返回与stream相关联的文件描述符；执行失败时，它会返回-1.
+
+-- 控制与缓冲机制
+标准I/O链接库实现了三种用户缓冲机制，并且提供了一个接口让开发者可以控制缓冲区的类型和大小。
+#include<stdio.h>
+int setvbuf(FILE* stream, char* buf, int mode, size_t size);
+
+mode:
+	_IONBF（未经缓冲）：
+		未执行用户缓冲机制。数据会被直接提交给内核。由于这是执行用户缓冲机制的对立面，所以不常被用到。标准错误在默认情况下是未经缓冲的。
+	_IOLBF (经行缓冲):
+		所执行的缓冲机制以行为基础。每遇到一个newline字符，缓冲区就会被提交给内存。行缓冲机制适用于输出至屏幕的流。
+	_IOFBF(经块缓冲)：
+		所执行的缓冲机制以块为基础。适用于文件。
+
+_IONBF(在此情况下会忽略buf与size)除外，buf会指向一个大小为size字节的缓冲区，而标准I/O将以此作为特定流的缓冲区。如果buf的值为NULL,则glibc会自动分配一个缓冲区。
+
+！！！如果提供了缓冲区,关闭流的当时它必须存在。
+
+
+-- 线程安全
+标准I/O, 本来就具备线程安全。在内部，它们会关联到一个锁(lock)以及一个锁定行数（lock count）,而且每个已打开流会被关联到一个拥有线程(owning thread).任何线程在发出任何I/O请求之前必须先取得"锁"，成为拥有线程。
+
+#include<stdio.h>
+void flockfile(FILE* stream)；
+会等到stream不再被锁定后取得流的锁，递增锁定计数，成为流的拥有线程，然后返回。
+
+#include<stdio.h>
+void funlockfile(FILE* stream);
+如果锁定计数变为零，当前线程会放弃流的所有权，另一个线程则可以取得该流的锁。
+
+#include<stdio.h>
+int ftrylockfile(FILE* stream);
+ftrylockfile()函数是flockfile的不受阻挡的版本: 如果stream目前已被锁定，则ftrylockfile()什么事也不会做，而立即返回一个非零值。如果stream目前未被锁定，则它会取得流的锁，递增锁定计数，成为stream拥有者,然后返回0.
+
+--eg:
+#include<stdio.h>
+
+int main()
+{
+
+        FILE* stream;
+        stream = fopen("test.txt", "w");
+
+        if(!stream){
+                perror("fopen error");
+                return 1;
+        }
+
+        flockfile(stream);
+
+        fputs("List of treasure\n", stream);
+        fputs(" (1) 500 gold coins \n", stream);
+        fputs(" (2) Wonderfully ornate dishware\n", stream);
+
+        funlockfile(stream);
+
+        return 0;
+}
+
+-- 不会锁定的流操作
+#define _GNU_SOURCE
+#include <stdio.h>
+
+int fgetc_unlocked(FILE* stream);
+char* fgets_unlocked(char* str, int size, FILE* stream);
+size_t fread_unlocked(void* buf, size_t size, size_t nr, FILE* stream);
+int fputc_unlocked(int c, FILE* stream);
+int fputs_unlocked(cosnt char* str, FILE* stream);
+size_t fwrite_unlocked(void* buf, size_t size, size_t nr, FILE* stream);
+int fflush_unlocked(FILE* stream)
+int ferror_unlocked(FILE* stream);
+int feof_unlocked(FILE* stream);
+void clearerr_unlocked(FILE* stream)
+int fileno_unlocked(FILE* stream)
+
+-- 标准I/O的缺陷
+标准I/O最大的问题在于性能收到两次复制的影响。读取数据时，标准I/O会对内核进行read()系统调用，从内核复制数据到标准I/o缓冲区。如果有一个应用程序接着通过标准I/O送出一个读取请求，则数据又会被复制一次，这次会从标准I/O缓冲区被
+复制到锁提供的缓冲区。 写入请求则会逆向运作。
+
+一种实现可避免两次复制，方法是由每个读取请求返回一个指针指向标准I/O缓冲区。于是可以直接读取标准I/O缓冲区里面的数据，而不需要额外的复制动作。
