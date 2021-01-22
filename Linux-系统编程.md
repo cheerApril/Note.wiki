@@ -1139,3 +1139,190 @@ int fileno_unlocked(FILE* stream)
 复制到锁提供的缓冲区。 写入请求则会逆向运作。
 
 一种实现可避免两次复制，方法是由每个读取请求返回一个指针指向标准I/O缓冲区。于是可以直接读取标准I/O缓冲区里面的数据，而不需要额外的复制动作。
+
+
+---- 第四章<高级文件I/O>
+--分散-聚集I/OL
+	让单一调用可以同时对多个缓冲区进行数据的读取或写入操作。可用于将各个数据结构的字段聚集成单次I/O操作。
+	这种方式的输入和输出又称为向量I/O
+
+	1. 分散-聚集I/O有以下的优点:
+		A. 更自然的I/O操作；如果你的数据原本就是分段的(segmented),例如头文件中的预定义的字段，向量I/O可对其进行直观操作
+		B. 效率: 单次向量I/O操作可以取代多次线性I/O操作。
+		C. 性能: 比较于线性I/O的实现，向量I/O的实现除了可以减少系统调用的次数，还可以经内部的优化提供性能的改善。
+		D. 原子性: 不同于多次线性I/O操作，一个进程可以执行单词向量I/O操作，不会有与另一个进程的操作交叉在一起的风险。
+
+	2. 方法
+		#include<sys/uio.h>
+			ssize_t readv(int fd, const struct iovec* iov, int count);
+		readv()函数会把count个段从文件描述符fd读进iov所描述的缓冲区。
+
+		#include<sys/uio.h>
+			ssize_t writev(int fd, const struce iovec* iov, int count);
+		writev函数最多把count个字段从iov所描述的缓冲区写入至文件描述符fd;
+
+		每个iovec结构可用来描述一个独立的缓冲区。这又成为一个段
+		#include<sys/uio.h>
+		struct iovec{
+			void *iov_base;	// pointer to start of buffer
+			size_t iov_len; // size of buffer in bytes
+		}
+		一组段又称为向量.向量里的每个段描述了内存中应该读取或写入缓冲区的地址和长度。readv()函数在着手处理下一个缓冲区之前，会先填满当前长度iov_len个字节的缓冲区。writev()函数在着手于处理下一个缓冲区之前，通常会先把
+		iov_len个字节全部写出。这两个函数总是会依次操作各个段，从iov[0]开始，然后是iov[1]等等，直到iov[count-1].
+
+	3. 返回值
+		执行成功，readv()和writev()会分别返回所读取或写入的字节数目。此数目应该是count个iov_len值的总和。
+		发生错误时，系统调用会返回-1并且将errno设定成适当的值。这个两个系统调用可以体验read()和write()系统调用可能遇到的任何错误，而且会在收到此类错误时设定相同的errno代码。此外，标准还定义了两种其他的错误状态。
+			A. 因为返回值类型为ssize_t，如果count个iov_len的值的总和大于SSIZE_MAX,则数据将不会被传送的，此时会返回-1并且将errno设定成EINVAL.
+			B. POSIX规定count必须大于零以及小于或等于IOV_MAX, 此项限制定义于<limits.h>。 在Linux中，IOV_MAX目前是1024.
+				如果count为0，这两个系统调用会返回0. 如果count大于IOV_MAX，则数据将不会被传送，此时会返回-1并且将errno设定为EINVAL.
+
+	4. 优化count
+		向量I/O操作期间，Linux内核必须分配内部的数据结构以表示每个区段。一般情况下，这种分配是动态进行，而且以count参数的大小为基础。然后如果count的值够小，不需要动态的分配段，则可以进行优化。于是Linux内核会在它
+		所使用堆段上为段创建一个小型的数组，因此性能多少会有一点改善。此优化的阈值目前是8（2021 年不知道是什么）
+
+	5.eg:
+	A. writev()范例程序
+		#include<sys/types.h>
+		#include<sys/stat.h>
+		#include<fcntl.h>
+		#include<sys/uio.h>
+		#include<unistd.h>
+		#include<stdio.h>
+		#include<string.h>
+
+		int main(){
+		        int fd;
+		        struct iovec iov[3];
+		        ssize_t nr;
+		        char *buf[] = {
+		                "hello.\n",
+		                "world.\n",
+		                "cheer!\n"
+		        };
+
+		        fd = open("test.txt", O_WRONLY);
+		        if(fd == -1)
+		        {
+		                perror("open error");
+		                return 1;
+		        }
+
+		        for(int i = 0; i < 3; i++)
+		        {
+		                iov[i].iov_base = buf[i];
+		                iov[i].iov_len = strlen(buf[i]);
+		        }
+
+		        nr = writev(fd, iov, 3);
+		        if(nr == -1){
+		                perror("writev error");
+		                return 1;
+		        }
+
+		        printf("writev buf nr = %d\n", nr);
+
+		        if(close(fd))
+		        {
+		                perror("close error");
+		                return 1;
+		        }
+
+		        return 0;
+		}
+
+		B. readv的实例程序
+		#include<sys/types.h>
+		#include<sys/stat.h>
+		#include<fcntl.h>
+		#include<sys/uio.h>
+		#include<stdio.h>
+		#include<unistd.h>
+
+		int main()
+		{
+		        int fd;
+		        ssize_t nr;
+		        struct iovec iov[3];
+		        char foo[7], bar[7];
+
+		        fd = open("test.txt", O_RDONLY);
+		        if(fd==-1){
+		                perror("open err: ");
+		                return 1;
+		        }
+
+		        iov[0].iov_base = foo;
+		        iov[0].iov_len = sizeof(foo);
+		        iov[1].iov_base = bar;
+		        iov[1].iov_len = sizeof(bar);
+
+		        nr = readv(fd, iov, 2);
+		        if(nr == -1)
+		        {
+		                perror("readv error");
+		                return 1;
+		        }
+
+		        for(int i = 0; i < 2; i++){
+		                printf("%d: %s \n", i, iov[i].iov_base);
+		        }
+
+		        if(close(fd)){
+		                perror("close error");
+		                return 1;
+		        }
+
+		        return 0;
+		}
+
+
+--事件轮询接口
+	用于改善poll()以及select()系统调用。若单一程序中必须轮询上百个文件描述符，则可以使用事件轮询接口。
+
+	1. epoll() 就是让事件监视器的注册与实际的事件监视工作脱钩。一个系统调用用于初始化epoll的上下文(context)，另一个系统调用用于将所要查看的文件描述符加入上下文或从上下文中移除文件描述符，第三个系统调用则实际执行事件等待。
+
+	2. 创建一个新的epoll实例
+		#include<sys/epoll.h>
+		int epoll_create(int size); 
+		size参数用于提示内核要监视的文件描述符数目，此值并非最大数目。设定得当将可获得较佳的性能。
+
+		执行成功时，epoll_create()会创建一个新的epoll实例，并且返回一个与实例相关联的文件描述符。发生错误时，此调用会返回-1病区将errno设定成下面的其中一个值:
+		EINVAL:
+			size参数不是一个正数。
+		ENFILE:
+			系统已经到达所能打开文件数目的上限。
+		ENOMEM:
+			可用内存不足以完成此项操作。
+
+		eg:#include<sys/epoll.h>
+		#include<stdio.h>
+		#include<unistd.h>
+
+		int main(){
+		        int epfd;
+		        epfd = epoll_create(100);
+		        if(epfd == -1)
+		        {
+		                perror("error");
+		                return 1;
+		        }
+
+		        printf("epfd = %d \n", epfd);
+		        if(close(epfd))
+		        {
+		                perror("close error");
+		                return 1;
+		        }
+		        return 0;
+		}
+
+
+--内存映射I/O
+	将一个文件映射至内存，让文件的I/O可以通过简单的内存操纵来进行。可用于某些类型的I/O.
+
+--文件建议
+	允许进程提示内核自己的使用情况，可以改善I/O的性能。
+
+--异步I/O:
+	允许进程的送出I/O请求而不需要等待它们的完成。可以不适用线程的情况下操作沉重的I/O工作量。
