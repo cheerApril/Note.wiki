@@ -1,7 +1,18 @@
+------------------------<module 加载>---------------------
 1. setmetatble 可以重覆设置一个table 的元表
 2. load (chunk [, chunkname [, mode [, env]]])
 env 可以 chunk 里面的函数替换里面的chunk
+3. require的加载一个模块的时候第三步
+第三个查找器用于查找 C 库的加载库。 它使用储存在 package.cpath 中的路径来做查找工作。 同样， 查找过程和函数 package.searchpath 描述的一致。 例如，如果 C 路径是这样一个字符串
 
+     "./?.so;./?.dll;/usr/local/?/init.so"
+查找器查找模块 foo 会依次尝试打开文件 ./foo.so，./foo.dll， 以及 /usr/local/foo/init.so。 一旦它找到一个 C 库， 查找器首先使用动态链接机制连接该库。 然后尝试在该库中找到可以用作加载器的 C 函数。 这个 C 函数的名字是 "luaopen_" 紧接模块名的字符串， 其中字符串中所有的下划线都会被替换成点。 此外，如果模块名中有横线， 横线后面的部分（包括横线）都被去掉。 例如，如果模块名为 a.b.c-v2.1， 函数名就是 luaopen_a_b_c。
+
+local skyent = require "block"
+
+package.cpath = "./clib/?.so"
+
+extern "C" int luaopen_block(lua_State* L) 
 
 --------------------- lua跟C++ 交互
 lua生成Lua解析器，Lua编译器和Lua链接器的教程
