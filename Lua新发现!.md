@@ -56,6 +56,23 @@ void lua_call (lua_State *L, int nargs, int nresults);
      lua_setglobal(L, "a");                         /* set global 'a' */
 注意上面这段代码是 平衡 的： 到了最后，堆栈恢复成原有的配置。 这是一种良好的编程习惯。
 
+
+lua_next:
+int lua_next(lua_State *L, int index);
+从栈顶弹出一个键，然后把索引指定的表中的一个键值对压栈(弹出的键之后的"下一"对)。如果表中以无更多元素，那么lua_next将返回0(什么也不压栈)
+
+eg:
+/* 表放在索引't'处*/
+lua_pushnil(L);  /*第一个键*/
+while(lua_next(L, t))
+{
+  /*使用'键'(在索引-2处) 和键（在索引-1处）*/
+  printf("%s - %s \n", lua_typename(L, lua_type(L, -2)), lua_typename(L, lua_type(L, -1)));
+  /*移除'值'; 保留'键'做下一次迭代*/
+  lua_pop(L, 1);  
+}
+
+
 > print(string.len("zhang潮为阿达"))    ： 17
 
 > print(string.byte("zhang潮为阿达"))    : 122
