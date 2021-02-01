@@ -255,3 +255,141 @@ int main()
         std::cout << "类成员函数输出 result is " << result << std::endl;
 }
 
+
+
+-------------------------------------rand() and MT19937随机算法---------------------
+https://blog.csdn.net/yang_123_chen/article/details/100575258?ops_request_misc=%257B%2522request%255Fid%2522%253A%2522161173329916780264095332%2522%252C%2522scm%2522%253A%252220140713.130102334..%2522%257D&request_id=161173329916780264095332&biz_id=0&utm_medium=distribute.pc_search_result.none-task-blog-2~all~baidu_landing_v2~default-1-100575258.first_rank_v2_pc_rank_v29&utm_term=C%2B%2B+mt19937&spm=1018.2226.3001.4187
+
+https://blog.csdn.net/qq_42780289/article/details/91348748?ops_request_misc=%257B%2522request%255Fid%2522%253A%2522161173329916780264095332%2522%252C%2522scm%2522%253A%252220140713.130102334..%2522%257D&request_id=161173329916780264095332&biz_id=0&utm_medium=distribute.pc_search_result.none-task-blog-2~all~baidu_landing_v2~default-2-91348748.first_rank_v2_pc_rank_v29&utm_term=C%2B%2B+mt19937
+
+mt19937是C++11新特性，它是一种随机数算法，用法于rand()函数类似，但是mt19937具有速度快，周期长的特点
+rand() 在windows下生成的数据范围为0~32726
+此时的mt19937所生成的数据范围大概为(-maxInt, +maxInt)（maxInt整型int最大值的缩写）
+
+#include<iostream>
+#include<ctime>
+#include<random>
+
+void testRand()
+{
+        srand(unsigned(time(0)));
+        int count = rand() % 3 + 1;  // 范围1~3
+        int count1 = rand() % 3;     // 范围0~2
+        std::cout << "count: " << count << " count1: " << count1 << std::endl;
+}
+
+// 生成随机值
+class Random{
+public:
+        // 随机种子
+        Random() : _gen_(std::random_device{}()) {}
+        ~Random() {}
+        // int ~ max 范围内生成某个int
+        int rint(int min, int max){
+                std::uniform_int_distribution<int> dist(min, max);
+                return dist(_gen_);
+        }
+        // a~b 范围内生成某个double
+        double rdouble(double a, double b)
+        {
+                std::uniform_real_distribution<double> dist(a, b);
+                return dist(_gen_);
+        }
+
+private:
+        std::mt19937 _gen_;
+};
+
+int main()
+{
+        testRand();
+        Random r = Random();
+        std::cout << "r.rint(): " << r.rint(1, 11) << std::endl;
+        std::cout << "r.rdouble(): " << r.rdouble(1.1, 7.7) << std::endl;
+        return 0;
+}
+
+
+-------------------------------type conversions 类型转换--------------------------------------------------------
+http://www.cplusplus.com/doc/tutorial/typecasting/
+
+对于非基本类型，数组和函数隐式转换为指针，并且指针通常允许进行以下传唤:
+1. 空指针可以转换为任何类型的指针
+2. 任何类型的指针都可以转唤为void指针
+3. 指针向上转换： 可以将指向派生类的指针转换为可访问而且明确的基类的指针，而无需修改其const或volatile资格。
+
+无限制的显示类型转换将允许任何指针转换为任何其他指针类型，而与它们指向的类型无关。随后对成员的调用result将产生运行时错误或其他一些意外结果。
+为了控制这些类型的类之间的转换，我们有四个具体的转换符：dynamic_cast, reinterpret_cast, static_cast和const_cast,其格式应遵循尖括号(<>)之间以及括号的表达式
+之后的新类型。
+
+# dynamic_cast
+dynamic_cast 只能与指针和对类的引用(或与一起使用void*)一起使用，其目的是确保类型转换的结果指向目标指针类型的有效完整对象。
+这自然包括指针向上转换(从指针到派生的转换到指针到基数的转换)
+
+兼容性说明: 这种类型dynamic_cast需要运行时类型信息(RTTI)来跟踪动态类型。一些编译器将此功能作为选项支持，默认情况下处于禁用状态。需要启用此功能以进行运行时类型检查，dynamic_cast以便与这些类型正确配合使用。
+
+eg:
+// dynamic_cast
+#include <iostream>
+#include <exception>
+using namespace std;
+
+class Base { virtual void dummy() {} };
+class Derived: public Base { int a; };
+
+int main () {
+  try {
+    Base * pba = new Derived;
+    Base * pbb = new Base;
+    Derived * pd;
+
+    pd = dynamic_cast<Derived*>(pba);
+    if (pd==0) cout << "Null pointer on first type-cast.\n";
+
+    pd = dynamic_cast<Derived*>(pbb);
+    if (pd==0) cout << "Null pointer on second type-cast.\n";
+
+  } catch (exception& e) {cout << "Exception: " << e.what();}
+  return 0;
+}
+
+#static_cast
+static_cast 可以在指向相关类的指针之间执行转换， 不仅转换(从指针到派生的指针到基址的指针), 还向下转换(从指针到基址的指针到派生的指针)。 运行时不会执行任何检查，以确保要转换的对象实际上是目标类型的完整对象。
+因此,程序员必须确保转换是安全的。 另一方面，它不会产生类型安全检查的开销dynamic_cast.
+因此, 不仅static_cast可以使用指向类的指针来执行隐式允许的转换,还可以执行指向它们的相反转换.
+
+eg:
+#include<iostream>
+#include<exception>
+
+class Base {
+public:
+        virtual void Print(){
+                std::cout << "Base Print" << std::endl;
+        }
+};
+class Derived: public Base {
+public:
+        void Print() override {
+                std::cout << "Print " << std::endl;
+        }
+};
+
+int main()
+{
+        Base* a = new Base;
+        a->Print();
+        Derived *b = static_cast<Derived*>(a);
+        b->Print();
+        Derived *b1 = new Derived;
+        b1->Print();
+        delete a;
+        return 0;
+}
+
+#reinterpret_cast
+reinterpret_cast将任何指针类型转换为任何其他指针类型, 即使是不相关的类也是如此.运算结果是从一个指针到另一个指针的值的简单二进制副本.允许所有指针转换,既不检查指向的内容也不检查指针类型本身.
+它还可以将指针转换为整数类型或从整数类型转换.该整数值表示指针的格式都是特定于平台. 唯一的保证是,将指针强制转换为足够大以完全包含整数的整数类型,可以保证将其强制转换为有效指针.
+
+#const_cast
+这种类型的转换可操纵要设置或要删除的指针所指向的对象的常数.
