@@ -393,3 +393,247 @@ reinterpret_cast将任何指针类型转换为任何其他指针类型, 即使�
 
 #const_cast
 这种类型的转换可操纵要设置或要删除的指针所指向的对象的常数.
+
+
+-------------tuple and pair--------------------------
+http://www.cplusplus.com/reference/tuple/tuple/tuple/
+-- tuple constructors
+
+// tuple constructors
+#include <iostream>     // std::cout
+#include <utility>      // std::make_pair
+#include <tuple>        // std::tuple, std::make_tuple, std::get
+
+int main ()
+{
+  std::tuple<int,char> first;                             // default
+  std::tuple<int,char> second (first);                    // copy
+  std::tuple<int,char> third (std::make_tuple(20,'b'));   // move
+  std::tuple<long,char> fourth (third);                   // implicit conversion
+  std::tuple<int,char> fifth (10,'a');                    // initialization
+  std::tuple<int,char> sixth (std::make_pair(30,'c'));    // from pair / move
+
+  std::cout << "sixth contains: " << std::get<0>(sixth);
+  std::cout << " and " << std::get<1>(sixth) << '\n';
+
+  return 0;
+}
+
+// tuple assignments
+#include <iostream>     // std::cout
+#include <utility>      // std::pair
+#include <tuple>        // std::tuple, std::make_tuple, std::get
+
+int main ()
+{
+  std::pair<int,char> mypair (0,' ');
+
+  std::tuple<int,char> a (10,'x');
+  std::tuple<long,char> b, c;
+
+  b = a;                                // copy assignment
+  c = std::make_tuple (100L,'Y');       // move assignment
+  a = c;                                // conversion assignment
+  c = std::make_tuple (100,'z');        // conversion / move assignment
+  a = mypair;                           // from pair assignment
+  a = std::make_pair (2,'b');           // form pair /move assignment
+
+  std::cout << "c contains: " << std::get<0>(c);
+  std::cout << " and " << std::get<1>(c) << '\n';
+
+  return 0;
+}
+
+//
+// tuple_size
+#include <iostream>     // std::cout
+#include <tuple>        // std::tuple, std::tuple_size
+
+int main ()
+{
+  std::tuple<int,char,double> mytuple (10,'a',3.14);
+
+  std::cout << "mytuple has ";
+  // std::tuple_size<decltype(std::tuple<int> a)>::value ;
+  std::cout << std::tuple_size<decltype(mytuple)>::value;
+  std::cout << " elements." << '\n';
+
+  return 0;
+}
+
+// tuple_element
+#include <iostream>     // std::cout
+#include <tuple>        // std::tuple, std::make_tuple, std::tuple_element, std::get
+
+int main ()
+{
+  auto mytuple = std::make_tuple (10,'a');
+
+  std::tuple_element<0,decltype(mytuple)>::type first = std::get<0>(mytuple);
+  std::tuple_element<1,decltype(mytuple)>::type second = std::get<1>(mytuple);
+  // 官网之后的是'\n'  但是有警告 我就改成"\n"
+  std::cout << "mytuple contains: " << first << " and " << second << "\n";
+
+  return 0;
+}
+
+--pairs
+// pair::pair example
+#include <utility>      // std::pair, std::make_pair
+#include <string>       // std::string
+#include <iostream>     // std::cout
+
+int main () {
+  std::pair <std::string,double> product1;                     // default constructor
+  std::pair <std::string,double> product2 ("tomatoes",2.30);   // value init
+  std::pair <std::string,double> product3 (product2);          // copy constructor
+
+  product1 = std::make_pair(std::string("lightbulbs"),0.99);   // using make_pair (move)
+
+  product2.first = "shoes";                  // the type of first is string
+  product2.second = 39.90;                   // the type of second is double
+
+  std::cout << "The price of " << product1.first << " is $" << product1.second << '\n';
+  std::cout << "The price of " << product2.first << " is $" << product2.second << '\n';
+  std::cout << "The price of " << product3.first << " is $" << product3.second << '\n';
+  return 0;
+}
+
+// pair::operator= example
+#include <utility>      // std::pair, std::make_pair
+#include <string>       // std::string
+#include <iostream>     // std::cout
+
+int main () {
+  std::pair <std::string,int> planet, homeplanet;
+
+  planet = std::make_pair("Earth",6371);
+
+  homeplanet = planet;
+
+  std::cout << "Home planet: " << homeplanet.first << '\n';
+  std::cout << "Planet size: " << homeplanet.second << '\n';
+  return 0;
+}
+
+// make_pair example
+#include <utility>      // std::pair
+#include <iostream>     // std::cout
+
+int main () {
+  std::pair <int,int> foo;
+  std::pair <int,int> bar;
+
+  foo = std::make_pair (10,20);
+  bar = std::make_pair (10.5,'A'); // ok: implicit conversion from pair<double,char>
+
+  std::cout << "foo: " << foo.first << ", " << foo.second << '\n';
+  std::cout << "bar: " << bar.first << ", " << bar.second << '\n';
+
+  return 0;
+}
+
+
+--------------------------map
+// constructing maps
+#include <iostream>
+#include <map>
+
+bool fncomp (char lhs, char rhs) {return lhs<rhs;}
+
+struct classcomp {
+  bool operator() (const char& lhs, const char& rhs) const
+  {return lhs<rhs;}
+};
+
+int main ()
+{
+  std::map<char,int> first;
+
+  first['a']=10;
+  first['b']=30;
+  first['c']=50;
+  first['d']=70;
+
+  std::map<char,int> second (first.begin(),first.end());
+
+  std::map<char,int> third (second);
+
+  std::map<char,int,classcomp> fourth;                 // class as Compare
+
+  bool(*fn_pt)(char,char) = fncomp;
+  std::map<char,int,bool(*)(char,char)> fifth (fn_pt); // function pointer as Compare
+
+  return 0;
+}
+
+unorderMap
+// map::find
+#include <iostream>
+#include <map>
+
+int main ()
+{
+  std::map<char,int> mymap;
+  std::map<char,int>::iterator it;
+
+  mymap['a']=50;
+  mymap['b']=100;
+  mymap['c']=150;
+  mymap['d']=200;
+
+  it = mymap.find('b');
+  if (it != mymap.end())
+    mymap.erase (it);
+
+  // print content:
+  std::cout << "elements in mymap:" << '\n';
+  std::cout << "a => " << mymap.find('a')->second << '\n';
+  std::cout << "c => " << mymap.find('c')->second << '\n';
+  std::cout << "d => " << mymap.find('d')->second << '\n';
+
+  return 0;
+}
+
+------------- map insert
+#include<map>
+#include<utility>
+#include<iostream>
+
+int main()
+{
+        std::map<char, int> mymap;
+        //first insert function version(single parameter)
+        mymap.insert(std::pair<char, int>('z', 1));
+        mymap.insert(std::pair<char, int>('c', 2));
+        mymap.insert(std::pair<char, int>('w', 3));
+
+        std::pair<std::map<char, int>::iterator, bool> ret;
+        ret = mymap.insert(std::pair<char, int>('z', 4));
+        if(ret.second == false){
+                std::cout << "eleent z already existed";
+                std::cout << "with a value of " << ret.first->second << "\n";
+        }
+
+        //second insert function version (with hint position)
+        std::map<char, int>::iterator it = mymap.begin();
+        mymap.insert(it, std::pair<char, int>('x', 2));
+        mymap.insert(it, std::pair<char, int>('l', 3));
+
+        //third insert function version(range insertion)
+        std::map<char, int> anothermap;
+        anothermap.insert(mymap.begin(), mymap.find('w'));
+
+        // show content
+        for(auto value : mymap)
+        {
+                std::cout << "mymap key: " << value.first << " value : " << value.second << std::endl;
+        }
+
+        //initializar_list
+        std::map<char, int> initmap;
+        initmap.insert({{'o', 2}, {'p', 3}});
+
+        std::map<char, int> amap({{'1', 1}, {'2', 2}});
+        return 0;
+}
