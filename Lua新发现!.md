@@ -166,6 +166,8 @@ function printTbl(Tbl, depth, indexName)
      return 
 end
 
+-- 去除换行符等字符操作
+string.gsub(str, "[\b\f\n\r\t ]", "")
 
 --------------------------------------------时间库的使用
 os.time ([table]) 当
