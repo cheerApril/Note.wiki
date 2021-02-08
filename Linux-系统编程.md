@@ -1317,6 +1317,156 @@ int fileno_unlocked(FILE* stream)
 		        return 0;
 		}
 
+	3. 控制epoll
+		epoll_ctl()系统调用可将文件描述符加入指定的epoll上下文,或者从指定的epoll上下文中移除文件描述符:
+		#include<sys/epoll.h>
+		int epoll_ctrl(int epfd, int op, int fd, struct epoll_event *event);
+			1. 头文件<sys/epoll.h>将epoll_event结构定义成:
+				struct epoll_event {
+					 uint32_t events;  // epoll 事件
+   					 epoll_data data;  // 用户数据
+				}
+
+				epoll_event结构中的events字段用于列出在给定文件描述符上要监视那些事件。多个事件值可以使用bitwise-OR(按位OR逻辑运算的方式组合在一起。)
+					EPOLLERR: 文件出现了一个错误状态。此事件通常会被监视，即使它未被指定。
+					EPOLLET: 文件的监视器启用边缘触发行为。默认行为是电平触发。
+					EPOLLHUP: 文件出现了一个挂起状态。此事件通常会被监视，即使它未被指定。
+					EPOLLIN: 文件可供读取而且不会遭到阻挡
+					EPOLLONESHOT: 一个事件产生与被读取之后，自动停止监视相应的文件。欲重新启用监视功能，必须经EPOLL_CTL_MOD指定一个新的事件掩码。
+					EPOLLOUT: 文件可供写入而且不会遭到阻挡
+					EPILLPRI: 有紧急(out-of-band)数据可供读取
+
+				data:epoll_event结构中的data字段供用户私人使用。收到请求的事件后，此字段的内容会返回给用户。
+
+				typedef union epoll_data {
+				    void *ptr;    // 用户自定义数据的指针
+				    int fd;       // 文件描述符
+				    uint32_t u32; // 32位整型
+				    uint64_t u64; // 64位整型
+				} epoll_data_t;
+
+			2. 参数op用于指定如何操作与fd相关联的文件。
+				EPOLL_CTL_ADD: 根据event所定义的事件，将特定文件(关联于文件描述符fd)上的一个监视器加入epoll实例（关联于epfd）
+				EPOLL_CTL_DEL: 从epoll实例(关联于epfd)移除特定文件(关联于文件描述符fd)上的一个事件监视器。
+				EPOLL_CTL_MOD: 以event所指定的新事件来修改fd上的一个现有事件监视器。
+
+
+		执行成功时，epoll_ctl()会返回0 ;执行失败时，它会返回-1并且将errno设定成下面的其中一个值:
+			EBADF: epfd是一个无效的epoll实例，或者fd是一个无效的文件描述符。
+			EEXIST: op为EPOLL_CTL_ADD，但是fd已经关联到epfd.
+			EINVAL: epfd不是一个epoll实例,epfd如同fd或者op无效。
+			ENOENT: op为EPOLL_CTL_MOD或EPOLL_CTL_DEL, 但是fd并未被关联到epfd.
+			ENOME: 内存不足以处理此请求
+			EPERM: fd不支持epoll.	
+		eg:
+			#include<sys/types.h>
+			#include<sys/stat.h>
+			#include<fcntl.h>
+			#include<sys/epoll.h>
+			#include<unistd.h>
+			#include<stdio.h>
+
+			int main(){
+
+			        int fd, epfd, ret;
+			        // 注意！！！！！ epoll 不支持普通文件的fd 所以这里其实没撒的调用
+			        fd = open("test.txt", O_RDWR);
+			        if (fd == -1)
+			                perror("open fd error");
+
+			        epfd = epoll_create(1024);
+			        if(epfd == -1)
+			                perror("epoll_create error");
+
+			        struct epoll_event event;
+
+			        event.data.fd = fd;
+			        event.events = EPOLLIN | EPOLLOUT;
+
+			        //根据event所定义的事件，将特定文件(关联于文件描述符fd)上的一个监视器加入epoll实例
+			        ret = epoll_ctl(epfd, EPOLL_CTL_ADD, fd, &event);
+			        if(ret)
+			                perror("epoll_ctrl add error");
+
+			        struct epoll_event event1;
+			        event1.data.fd = fd;
+			        event1.events = EPOLLIN;
+
+			        // 以event所指定的新事件来修改fd上一个现有事件监视器a
+			        ret = epoll_ctl(epfd, EPOLL_CTL_MOD, fd, &event1);
+			        if(ret)
+			                perror("epoll_ctrl update fd event");
+
+			        struct epoll_event event3;
+			        // 从epoll实例(关联于epfd)移除特定文件上的一个事件监视器
+			        ret = epoll_ctl(epfd, EPOLL_CTL_DEL, fd, &event3);
+			        if(ret)
+			                perror("epoll_ctl del fd _event");
+
+			        if(close(fd))
+			                perror("open fd close error");
+
+			        if(close(epfd))
+			                perror("epoll_Create epfd close error");
+
+			        return 0;
+			}
+
+		4. 系统调用epoll_wait() 用于等待与指定epoll实例相关联的文件上的特定事件:
+			#include<sys/epoll.h>
+			int epoll_wait(int epfd, struct epoll_event *event, int maxevents, int timeout);
+
+			epoll_wait()最多可以与特定epoll实例相关联的文件上的特定事件等待timeout毫秒的时间。执行成功时，events会指向的包含epoll_events结构(用于描述每个事件，最多可以包含maxevents个事件)的内存, 返回值为事件的数目;
+			发生错误时，返回值为-1并且会把errno设定成下面的其中一个值: （看文档吧 不想写了）
+
+			timeout: 如果timeout为0，改调用会立即返回，即使尚未出现可用事件，在此情况下会返回0；
+					 如果timeout为-1，则该调用会等到事件可用才返回
+
+			eg:
+				#include<stdio.h>
+				#include<sys/epoll.h>
+
+				#define MAX_EVENTS 64
+
+				int main(){
+				        
+				        struct epoll_event *events;
+				        int nr_events, i, epfd;
+				          
+				        events = malloc(sizeof(struct epoll_event) * MAX_EVENTS);
+				        if(!events)
+				        {
+				                perror("malloc");
+				                return 1;
+				        }       
+
+				        // epfd 没有创建出来所以会报错
+				        nr_events = epoll_wait(epfd, events, MAX_EVENTS, -1);   
+				        if(nr_events)
+				        {
+				                perror("epoll_wait");
+				                free(events);
+				                return 1;
+				        }
+
+				        for(i = 0; i < nr_events; i++)
+				        {
+				                printf("event=%ld on fd = %d \n", events[i].events, events[i].data.fd);
+				        }
+				        
+				        free(events);
+				        return 0;
+				}
+
+		5. 边缘触发事件与电平触发事件， 电平触发是epoll_ctl默认的触发事件
+
+			下面是生产者与消费者之间通过unix管道通信时所发生的事件:
+			1. 生产这者将1KB的数据写入管道；
+			2. 消费者对管道调用epoll_wait(), 等待管道送来数据并因此而可供读取。
+
+			使用电平触发的事件监视器时，此调用在步骤2时立即会返回，这显示管道已经可供读取。
+			使用边缘触发的事件监视器时，此调用会等到步骤1发生之后才返回。也就是说,即使管道在epoll_wait() 被调用时已经可供读取，epoll_wait()也不会返回，除非有数据被写入管道。
+
 
 --内存映射I/O
 	将一个文件映射至内存，让文件的I/O可以通过简单的内存操纵来进行。可用于某些类型的I/O.
