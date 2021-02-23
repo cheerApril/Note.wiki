@@ -1467,9 +1467,154 @@ int fileno_unlocked(FILE* stream)
 			使用电平触发的事件监视器时，此调用在步骤2时立即会返回，这显示管道已经可供读取。
 			使用边缘触发的事件监视器时，此调用会等到步骤1发生之后才返回。也就是说,即使管道在epoll_wait() 被调用时已经可供读取，epoll_wait()也不会返回，除非有数据被写入管道。
 
-
 --内存映射I/O
 	将一个文件映射至内存，让文件的I/O可以通过简单的内存操纵来进行。可用于某些类型的I/O.
+
+	标准文件I/O还有另一个选项，内核提供了一个接口，让应用程序可以将一个文件映射至(map into)内存，这意味着内存上的一个地址与文件中的一个字之间存在一对一的对应关系。于是程序设计者可以直接通过内存来访问文件，如同将数据存放在内存的任何其他块--
+	甚至可以让对特定内存区域所进行的写入操作自动映射回磁盘上的文件。
+
+	#include<sys/mman.h>
+	void* mmap(void *addr, size_t len, int prot, int flags, int fd, off_t offset);
+	调用mmap() 可要求内核将文件描述符fd所代表的对象映射至内存。
+	len: 代表对象中有多少个字节将被映射至内存
+	offset： 代表从对象中的何处开始映射，
+	addr: 参数可用于建议内核，内存中何处是映射文件的理想位置。这只是一个提示，此调用会返回内存中开始进行此项映射的实际地址。
+	prot: 参数用于描述关于此项映射你所期望的内存的保护方式
+		此参数的至可以是：
+			PROT_NONE: 代表此项映射无法被访问
+			PROT_READ: 页面可以被读取
+			PROT_WRITE: 页面可以被写入
+			PROT_EXEC: 页面可以被执行
+		注意: 你所期望的内存保存方式不可以与文件的打开模式相冲突。举例来说，如果程序所打开的是只读文件，则不得将prot指定成PROT_WRITE
+	flags:  参数用于描述映射的类型以及它有那些行为.此参数的值也可以是下列各值: (按位OR逻辑运算的结果):
+		MAP_FIEXD: 要求mmap()将addr视为必要条件，而非仅是一个提示。如果内核无法将映射放在指定的地址上，则此调用会执行失败。
+		MAP_PRIVATE: 不与其他进程共享此映射。文件的映射采用的是copy-on-write（写入时才复制）操作方式，因而此进程在内存上所做的任何改变并不会反映在实际的文件中或其他进程的映射中。
+		MAP_SHARED: 与映射相同文件的所有其他进程共享此映射。写入此映射等效于写入相应的文件。读取此映射将反映出其他进程所作的改变
+	mmap()会返回映射的位置；执行失败时，它会返回MAP_FAILED并且将errno设定成设当的值。mmap()绝对不会返回0
+
+	页面:
+		页面是内存能够具有独特权限和行为的最小单位。 mmap()系统调用可运作在页面之上.addr与offset参数的值必须对齐一个页面大小的边界,也就是说它们必须是页面大小的整数倍，
+		因此，映射是页面的整数倍。
+		取得页面大小的方法:
+			1/ sysconf()是取得页面大小的标准POSIX方法，可用于取得系统调用的信息
+				#include<unistd.h>
+				long sysconf(int name)
+
+				调用sysconf() 可返回name的配置项(configuration item)的值，如果name为无效值则会返回-1。发生错误时，此调用会将errno设定成EINVAL 因为对某些项(例如limits,返回-1)代表无限制，
+				-1可能是有效值，调用之前先清除errno并于调用之后检查其值可能是明智之举。
+
+				POSIX将_SC_PAGESIZE(以及它的别名_SC_PAGE_SIZE)定义成一个页面大小(以字节为单位)。因此页面的大小可以轻易取得:
+					long page_size = sysconf(_SC_PAGESIZE);
+					
+			2. getpagesize()
+				#include<unistd.h>
+				int getpagesize(void);
+				getpagesize()同样也会返回一个页面的大小(以字节为单位) ， 并非所有UNix系统都支持此函数.
+
+
+				#include<stdio.h>
+				#include<unistd.h>
+
+				int main(){
+				        long page_size = sysconf(_SC_PAGESIZE);
+				        printf("page_size: %ld \n", page_size);
+
+				        long page_size1 = sysconf(_SC_PAGE_SIZE);
+				        printf("page_size1 : %ld \n", page_size1);
+
+				        int page_size2 = getpagesize();
+				        printf("page_size2 : %d \n", page_size2);
+				}
+
+	munmap():
+		#include<sys/mman.h>	
+		int munmap(void* addr, size_t len);
+		调用munmap()可移除任何的内存映射。一旦移除映射，先前与其相关联的内存区域不再有效。
+			参数addr（它的值必须与页面对齐）用来指定所要移除的映射所包含的页面始于进程地址空间中的哪个位置。
+			参数len 用来指定要从映射中移除多少字节。
+		执行成功时，munmap() 会返回0；执行失败时，它会返回-1并且将errno设定为
+
+	usag: ./linuxcode.exe test.txt 打开test.txt的fd， 并且将打开的文件映射到内存中， 读取文件内容并关闭fd跟移除对应的内存映射。
+	eg: 
+		#include<stdio.h>
+		#include<sys/types.h>
+		#include<sys/stat.h>
+		#include<fcntl.h>
+		#include<sys/mman.h>
+		#include<unistd.h>
+
+		//C编译器允许main()函数没有参数，或者有两个参数(也有可能更多，是对标准的扩展)
+		其中argc，代表命令行中字符串个数(系统以空格作为一个字符串结束时的标志)
+		*argv[] 是一个字符指针组成的数组或者是一个指向字符串的指针数组
+		int main(int argc, char* argv[])
+		{
+		        struct stat sb;
+		        off_t len;
+		        char *p;
+		        int fd;
+
+
+		        if(argc < 2)
+		        {
+		                fprintf(stderr, "usage :%s <file> \n", argv[0]);
+		                return 1;
+		        }
+
+		        fd = open(argv[1], O_RDONLY);
+		        if(fd == -1)
+		        {
+		                perror("open");
+		                return 1;
+		        }
+
+		        if(fstat(fd, &sb) == -1)
+		        {
+		                perror("fstat");
+		                return 1;
+		        }
+
+		        if(!S_ISREG(sb.st_mode))
+		        {
+		                fprintf(stderr, "%s is not a file \n", argv[1]);
+		                return 1;
+		        }
+
+		        // prot要跟fd打开的方式一样
+		        p = mmap(0, sb.st_size, PROT_READ, MAP_SHARED, fd, 0);
+		        if(p == MAP_FAILED){
+		                perror("mmap");
+		                return 1;
+		        }
+
+		        if(close(fd) == -1)
+		        {
+		                perror("close");
+		                return 1;
+		        }
+
+		        for(len = 0; len < sb.st_size; len++)
+		                putchar(p[len]);
+
+		        if(munmap(p, sb.st_size) == -1)
+		        {
+		                perror("munmap");
+		                return 1;
+		        }
+
+		        return 0;
+		}
+
+	mmap()的优点:
+		相比较于标准的read() 和 write()系统调用，经mmap()来操作文件有以下优点:
+			1. 对内存映射文件进行读取和写入操作，可避免使用read()或write() 系统调用时所产生的无关副本(数据必须被复制到一个用户空间缓冲区， 并从用户空间缓冲区复制回来)
+			2. 除了任何可能的页面失误(page fault), 对内存映射文件进行读取和写入操作不会产生任何系统调用或操作环境切换的开销。进行简单的内存操作即可。
+			3. 当有多个进程将同一个对象映射至内存时候，数据由这些进程所共享。对类型为read-only以及shared的可写入映射而言，所共享的是它们的全部；对类型为private的可写入映射而言，所共享的是它们尚未被"写入时复制"的页面
+			4. 映射的查找仅设计很少的指针操作，不需要使用lseek()系统调用。
+	mmap()的缺点:
+		1. 内存映射往往时页面大小的整数倍。因此，支持文件的大小与页面大小的整数倍的差值就浪费掉了，成为闲置空间。以小文件来说，映射中会有很大的比例被浪费掉。
+		2. 内存映射必须适合放入进程的地址空间。
+		3. 创建和维护内存映射以及内核内部相关的数据结构是要付出代价的。此开销通常会与所省去的双重副本开销相抵消，尤其是较大型及被频繁访问的文件而言。
+	因此，当所映射的大型文件(因此所浪费的空间占整个映射相当小的比例)或所映射文件大小是页面大小的整数倍（因此没有浪费任何空间），将可从mmap()的优点获得最大的好处。
 
 --文件建议
 	允许进程提示内核自己的使用情况，可以改善I/O的性能。
