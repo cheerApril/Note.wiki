@@ -206,3 +206,282 @@ WriteResult({ "nInserted" : 1 })
 }
 2. MongoDb文档的嵌套深套最大限制为100.嵌套就是文档里包含新的文档。
 大量插入：大量插入对于性能非常有帮助，这意味着只需要一个连接就可以插入大量的数据，而不需要大量独立地来回往返。这个方法有个限制，所以，如果要插入100W个文档，我们就必须吧它们分割为多个大量插入的文档组。用户经常询问到底多大的插入是理想的，数据库设置的插入操作上限是16MB。经验证明，最有效的大量插入在这个限制下都可以正常工作。
+
+第五章:构建查询
+
+> db.users.findOne({"name": "test"}) 查找一个name为"test"的文档
+find返回的是一个游标对象，findOne返回的是文档,如果findOne在数据库查询多个项目的，他就会自然排序文档集合中返回第一个项目。大多数情况下这个顺序就是插入集合的顺序。
+> db.users.find().skip(2)  跳开前两条查询
+> db.users.find().skip(2).limit(2) 跳开前两条文档，并返回后面2个文档
+>db.users.find().sort({"name": 1}) 以name正序查询
+> db.users.find().sort({"name": -1}) 以name反序查询
+> db.users.find({"ii": null}) key为"ii"不存在的文档查询返回
+
+--------范围查询
+运算符:     描述:
+$lt	小于
+$gt	大于
+$lte	小于等于
+$gte 	大于等于
+
+范围查询一个常见的错误就是重覆搜索键: 出现这种情况之后最后一个查询生效
+> db.users.find({"num": {"$gt": 3}, "num": {"$lte": 5}})
+{ "_id" : ObjectId("603a6545910155464843cd17"), "num" : 3 }
+{ "_id" : ObjectId("603a65f2910155464843cd18"), "num" : 3 }
+{ "_id" : ObjectId("603a65f5910155464843cd19"), "num" : 5 }
+> db.users.find({"num": {"$gt": 3, "$lte": 5}})
+{ "_id" : ObjectId("603a65f5910155464843cd19"), "num" : 5 }
+
+> db.users.find()
+{ "_id" : 1 }
+{ "_id" : 2 }
+{ "_id" : 3 }
+{ "_id" : ObjectId("603a6545910155464843cd17"), "num" : 3 }
+{ "_id" : ObjectId("603a65f2910155464843cd18"), "num" : 3 }
+{ "_id" : ObjectId("603a65f5910155464843cd19"), "num" : 5 }
+{ "_id" : ObjectId("603a65f8910155464843cd1a"), "num" : 6 }
+{ "_id" : ObjectId("603a6606910155464843cd1b"), "num" : "a" }
+{ "_id" : ObjectId("603a6608910155464843cd1c"), "num" : "b" }
+{ "_id" : ObjectId("603a660a910155464843cd1d"), "num" : "c" }
+> db.users.find({"num": {'$gte': "a"}}) !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!范围查询匹配值仅仅当他们含有相同类型的值才进行比较
+{ "_id" : ObjectId("603a6606910155464843cd1b"), "num" : "a" }
+{ "_id" : ObjectId("603a6608910155464843cd1c"), "num" : "b" }
+{ "_id" : ObjectId("603a660a910155464843cd1d"), "num" : "c" }
+> db.users.find({"num": {'$gte': 1}})
+{ "_id" : ObjectId("603a6545910155464843cd17"), "num" : 3 }
+{ "_id" : ObjectId("603a65f2910155464843cd18"), "num" : 3 }
+{ "_id" : ObjectId("603a65f5910155464843cd19"), "num" : 5 }
+{ "_id" : ObjectId("603a65f8910155464843cd1a"), "num" : 6 }
+
+设置运算符
+操作符	描述
+$in	如果任意参数在引用集合里，则匹配
+$all	如果所有参数在引用集合里而且被使用咋包含数组的文档中，则匹配
+$nin	如果没有参数在引用的集合里，则匹配
+
+> db.users.find()
+{ "_id" : 1 }
+{ "_id" : 2 }
+{ "_id" : 3 }
+{ "_id" : ObjectId("603a6545910155464843cd17"), "num" : 3 }
+{ "_id" : ObjectId("603a65f2910155464843cd18"), "num" : 3 }
+{ "_id" : ObjectId("603a65f5910155464843cd19"), "num" : 5 }
+{ "_id" : ObjectId("603a65f8910155464843cd1a"), "num" : 6 }
+{ "_id" : ObjectId("603a6606910155464843cd1b"), "num" : "a" }
+{ "_id" : ObjectId("603a6608910155464843cd1c"), "num" : "b" }
+{ "_id" : ObjectId("603a660a910155464843cd1d"), "num" : "c" }
+> db.users.find({"num": {"$in": [3, 5, "a"]}})
+{ "_id" : ObjectId("603a6545910155464843cd17"), "num" : 3 }
+{ "_id" : ObjectId("603a65f2910155464843cd18"), "num" : 3 }
+{ "_id" : ObjectId("603a65f5910155464843cd19"), "num" : 5 }
+{ "_id" : ObjectId("603a6606910155464843cd1b"), "num" : "a" }
+> db.users.find({"num": {"$nin": [3, 5, "a"]}})
+{ "_id" : 1 }
+{ "_id" : 2 }
+{ "_id" : 3 }
+{ "_id" : ObjectId("603a65f8910155464843cd1a"), "num" : 6 }
+{ "_id" : ObjectId("603a6608910155464843cd1c"), "num" : "b" }
+{ "_id" : ObjectId("603a660a910155464843cd1d"), "num" : "c" }
+> db.users.find({"num": {"$all": [3]}})
+{ "_id" : ObjectId("603a6545910155464843cd17"), "num" : 3 }
+{ "_id" : ObjectId("603a65f2910155464843cd18"), "num" : 3 }
+> db.users.find({"num": {"$all": [5]}})
+{ "_id" : ObjectId("603a65f5910155464843cd19"), "num" : 5 }
+选择性是一种使用索引缩小查询结果的能力。由于$ne和$nin运算符不是选择的，因此，当我们使用集合运算符时，记住$in和$all可以利用索引，但$nin不能因此而集合浏览。如果我们使用$nin，就尝试使用它结合另一个使用索引的查询项。最后找到不同的方式来表示这种查询。
+
+--布尔运算符
+操作符	 	描述
+$ne		不匹配参数条件
+$not		不匹配结果
+$or		有一个条件匹配就成立
+$nor		所有条件都不匹配
+$and		所有条件都匹配
+$exists 		判断元素是否存在
+
+> db.users.find()
+{ "_id" : 1 }
+{ "_id" : 2 }
+{ "_id" : 3 }
+{ "_id" : ObjectId("603a6545910155464843cd17"), "num" : 3 }
+{ "_id" : ObjectId("603a65f2910155464843cd18"), "num" : 3 }
+{ "_id" : ObjectId("603a65f5910155464843cd19"), "num" : 5 }
+{ "_id" : ObjectId("603a65f8910155464843cd1a"), "num" : 6 }
+{ "_id" : ObjectId("603a6606910155464843cd1b"), "num" : "a" }
+{ "_id" : ObjectId("603a6608910155464843cd1c"), "num" : "b" }
+{ "_id" : ObjectId("603a660a910155464843cd1d"), "num" : "c" }
+> db.users.find({"num": {"$ne": 3}})
+$ne，并不等同于元素安抚，作用并不如我们所预期。在操作中，最佳使用方式是结合一个其他的运算符。否则，会因为不是使用索引而造成效率低下。
+{ "_id" : 1 }
+{ "_id" : 2 }
+{ "_id" : 3 }
+{ "_id" : ObjectId("603a65f5910155464843cd19"), "num" : 5 }
+{ "_id" : ObjectId("603a65f8910155464843cd1a"), "num" : 6 }
+{ "_id" : ObjectId("603a6606910155464843cd1b"), "num" : "a" }
+{ "_id" : ObjectId("603a6608910155464843cd1c"), "num" : "b" }
+{ "_id" : ObjectId("603a660a910155464843cd1d"), "num" : "c" }
+> db.users.find({"num": {"$not": {"$gte": 6}}})
+$not 不匹配MongoDB的运算符或者正则表达式的查询结果。大多数查询操作已经支持否定匹配形式，上面的查询会返回所有小于6的文档，包括没有"num"字段的文档
+{ "_id" : 1 }
+{ "_id" : 2 }
+{ "_id" : 3 }
+{ "_id" : ObjectId("603a6545910155464843cd17"), "num" : 3 }
+{ "_id" : ObjectId("603a65f2910155464843cd18"), "num" : 3 }
+{ "_id" : ObjectId("603a65f5910155464843cd19"), "num" : 5 }
+{ "_id" : ObjectId("603a6606910155464843cd1b"), "num" : "a" }
+{ "_id" : ObjectId("603a6608910155464843cd1c"), "num" : "b" }
+{ "_id" : ObjectId("603a660a910155464843cd1d"), "num" : "c" }
+> db.users.find({"num": {"$not": {"$lte": 6}}})
+{ "_id" : 1 }
+{ "_id" : 2 }
+{ "_id" : 3 }
+{ "_id" : ObjectId("603a6606910155464843cd1b"), "num" : "a" }
+{ "_id" : ObjectId("603a6608910155464843cd1c"), "num" : "b" }
+{ "_id" : ObjectId("603a660a910155464843cd1d"), "num" : "c" }
+> db.users.find({"$or" :[{"num": 3}, {"num": 5}]})
+有个重点：如果可能值的范围是相同的关键字, 就是用$in替代。
+{ "_id" : ObjectId("603a6545910155464843cd17"), "num" : 3 }
+{ "_id" : ObjectId("603a65f2910155464843cd18"), "num" : 3 }
+{ "_id" : ObjectId("603a65f5910155464843cd19"), "num" : 5 }
+> db.users.find({"$nor" :[{"num": 3}, {"num": 5}]})
+{ "_id" : 1 }
+{ "_id" : 2 }
+{ "_id" : 3 }
+{ "_id" : ObjectId("603a65f8910155464843cd1a"), "num" : 6 }
+{ "_id" : ObjectId("603a6606910155464843cd1b"), "num" : "a" }
+{ "_id" : ObjectId("603a6608910155464843cd1c"), "num" : "b" }
+{ "_id" : ObjectId("603a660a910155464843cd1d"), "num" : "c" }
+> db.users.find({"$and" :[{"num": 6}, {"_id": ObjectId("603a65f8910155464843cd1a")}]})
+我们仅当不能使用更简单的方式表示AND关系时菜使用$and运算符。
+{ "_id" : ObjectId("603a65f8910155464843cd1a"), "num" : 6 }
+> db.users.find({"num": {"$exists": false}})
+{ "_id" : 1 }
+{ "_id" : 2 }
+{ "_id" : 3 }
+> db.users.find({"num": {"$exists": true}})
+{ "_id" : ObjectId("603a6545910155464843cd17"), "num" : 3 }
+{ "_id" : ObjectId("603a65f2910155464843cd18"), "num" : 3 }
+{ "_id" : ObjectId("603a65f5910155464843cd19"), "num" : 5 }
+{ "_id" : ObjectId("603a65f8910155464843cd1a"), "num" : 6 }
+{ "_id" : ObjectId("603a6606910155464843cd1b"), "num" : "a" }
+{ "_id" : ObjectId("603a6608910155464843cd1c"), "num" : "b" }
+{ "_id" : ObjectId("603a660a910155464843cd1d"), "num" : "c" }
+
+匹配子文档查询
+> db.users.find()
+{ "_id" : ObjectId("603a723c910155464843cd1e"), "param" : { "age" : 1, "cur" : { "RMB" : 1, "KOR" : 2 } } }
+{ "_id" : ObjectId("603a7249910155464843cd1f"), "param" : { "age" : 1, "cur" : { "RMB" : 12, "KOR" : 23 } } }
+{ "_id" : ObjectId("603a724b910155464843cd20"), "param" : { "age" : 1, "cur" : { "RMB" : 12, "KOR" : 233 } } }
+{ "_id" : ObjectId("603a724d910155464843cd21"), "param" : { "age" : 1, "cur" : { "RMB" : 12, "KOR" : 2343 } } }
+> db.users.find({"param.cur.RMB":1})
+我们使用(.)分离有关关键字查询此类对象
+{ "_id" : ObjectId("603a723c910155464843cd1e"), "param" : { "age" : 1, "cur" : { "RMB" : 1, "KOR" : 2 } } }
+> db.users.find({"param.cur": {"RMB": 1, "KOR":2}})
+除了匹配单一子文档属性，还可以匹配这个呢个项目。重点是意识到像这样的查询去匹配一个实体对象，将执行严格的逐字节比较工作，这意味下面跟上面的 哪怕字段名(“RMB”“KOR”)跟数值（“1”“2”）但是下面的还是查找不到数据
+{ "_id" : ObjectId("603a723c910155464843cd1e"), "param" : { "age" : 1, "cur" : { "RMB" : 1, "KOR" : 2 } } }
+> db.users.find({"param.cur": {"KOR": 2, "RMB":1}})
+
+数组:
+数组给文档模型更多的支持。数组提供了丰富又易于理解的文档。按理说，MongoDB易于查询和索引数组类型，而事实上，最简单的数组查询看起来就像查询任何其他文档类型
+数组操作符
+$elemMatch  如果提供的所有词语在相同的子文档中，则匹配
+$size 	 如果子文档数组大小与提供文本值相同，则匹配
+
+
+> db.users.find()
+{ "_id" : ObjectId("603a78b3910155464843cd22"), "hobby" : [ { "basketball" : true, "football" : false }, { "tenis" : true }, { "ballet" : true } ] }
+{ "_id" : ObjectId("603a78dd910155464843cd23"), "hobby" : [ { "basketball" : true, "football" : false, "num" : 1 }, { "tenis" : true, "num" : 1 } ] }
+> db.users.find({"hobby.1.num": 1}) 
+当我们需要对查询有更多的控制时，我们可以在特定位置的数组使用点符号查询。上面是查询hobby第二个num是1 的文档集合
+注意，无论字段指向子文档还是子文档的数组，我们都使用相同的点符号，点符号很强大，并且其一致性令人放心。
+{ "_id" : ObjectId("603a78dd910155464843cd23"), "hobby" : [ { "basketball" : true, "football" : false, "num" : 1 }, { "tenis" : true, "num" : 1 } ] }杀
+> db.users.find({"hobby": {"$elemMatch": {"basketball": true, "num": 1}}})
+{ "_id" : ObjectId("603a78dd910155464843cd23"), "hobby" : [ { "basketball" : true, "football" : false, "num" : 1 }, { "tenis" : true, "num" : 1 } ] }
+> db.users.find({"hobby": {"$size": 2}})
+$size运算符不能使用索引和限制来进行准确匹配（我们的不能指定sizes的范围),因此，如果我们需要基于数组的大小执行查询，我么可以在文档自身的属性里缓存并手动更新它。
+{ "_id" : ObjectId("603a78dd910155464843cd23"), "hobby" : [ { "basketball" : true, "football" : false, "num" : 1 }, { "tenis" : true, "num" : 1 } ] }4
+
+javaScript 查询元素符
+
+$where 执行任意javaScript来选择文档
+> db.users.find({"$where": "this.hobby.num = 1"})
+{ "_id" : ObjectId("603a78b3910155464843cd22"), "hobby" : [ { "basketball" : true, "football" : false }, { "tenis" : true }, { "ballet" : true } ] }
+{ "_id" : ObjectId("603a78dd910155464843cd23"), "hobby" : [ { "basketball" : true, "football" : false, "num" : 1 }, { "tenis" : true, "num" : 1 } ] }
+
+我们可能不想使用这种查询工作，javaScript不能使用索引，并且带来大量费用，因为他们必须在javaScript解析器的上下文中评估并且是单线程。
+使用javaScrpt表达式时候，至少结合一个其他查询运算符。使用其他查询运算符会消减结果集，减少必须加载到javaScript上下文文档的数目。
+除了意识到随之而来的性能消耗，还必须注意javaScript注意攻击的可能性。每当允许用户直接输入代码到javaScript查询，就可能产生注入攻击。
+
+正则表达式
+$regex 匹配元素对应提供个regex（正则表达式）项
+正则表达式查询不能使用索引并且执行的时间比大多数选择器更长，我们建议节制性地使用他们
+db.reviews.find({"text": /best|worst/i"}) 
+我们使用i正则表达式标签以指示区分大小写。 使用不区分大小分标志会带来不利后果：它拒绝使用任何索引。在MongoDB中总是区分大小写。
+
+其他查询运算符
+$mod[(quotient), (result)]  如果元素除以除数符合结果则匹配
+$type 如果元素的类型符合指定的BSON类型则匹配
+$text 允许在建立文本索引的字段上执行文本搜索
+
+> db.users.find()
+{ "_id" : ObjectId("603a80ae910155464843cd24"), "num" : 3 }
+{ "_id" : ObjectId("603a80b0910155464843cd25"), "num" : 5 }
+> db.users.find({"num": {"$mod": [3, 0]}})   // 查询num 除以3余0的文档
+{ "_id" : ObjectId("603a80ae910155464843cd24"), "num" : 3 }
+
+查询选择:
+$slice: 选择返回文档的子集
+
+
+> db.users.find()
+{ "_id" : ObjectId("603a82c8910155464843cd26"), "num" : 1, "hobby" : [ "basketball", "football" ], "address" : { "title" : { "shegn" : "GD", "qu" : "nanhai" } } }
+{ "_id" : ObjectId("603a82d8910155464843cd27"), "num" : 2, "hobby" : [ "basketball", "tenis" ], "address" : { "title" : { "shegn" : "SH", "qu" : "nanhai" } } }
+{ "_id" : ObjectId("603a82e6910155464843cd28"), "num" : 3, "hobby" : [ "basketball3", "t3enis" ], "address" : { "title" : { "shegn" : "S3H", "qu" : "nanhai" } } }
+{ "_id" : ObjectId("603a82f3910155464843cd29"), "num" : 4, "hobby" : [ "basketball3", "t3enis" ], "address" : { "title" : { "shegn" : "S4H", "qu" : "hai" } } }
+> db.users.find({}, {"hobby": 1})
+{ "_id" : ObjectId("603a82c8910155464843cd26"), "hobby" : [ "basketball", "football" ] }
+{ "_id" : ObjectId("603a82d8910155464843cd27"), "hobby" : [ "basketball", "tenis" ] }
+{ "_id" : ObjectId("603a82e6910155464843cd28"), "hobby" : [ "basketball3", "t3enis" ] }
+{ "_id" : ObjectId("603a82f3910155464843cd29"), "hobby" : [ "basketball3", "t3enis" ] }
+> db.users.find({}, {"hobby": 0})
+{ "_id" : ObjectId("603a82c8910155464843cd26"), "num" : 1, "address" : { "title" : { "shegn" : "GD", "qu" : "nanhai" } } }
+{ "_id" : ObjectId("603a82d8910155464843cd27"), "num" : 2, "address" : { "title" : { "shegn" : "SH", "qu" : "nanhai" } } }
+{ "_id" : ObjectId("603a82e6910155464843cd28"), "num" : 3, "address" : { "title" : { "shegn" : "S3H", "qu" : "nanhai" } } }
+{ "_id" : ObjectId("603a82f3910155464843cd29"), "num" : 4, "address" : { "title" : { "shegn" : "S4H", "qu" : "hai" } } }
+> db.users.find({}, {"hobby": {"$slice": [1,1]}}) 
+$slice:可以取两个元素数组，其中的值分别表示返回跳过和限制的页数。
+{ "_id" : ObjectId("603a82c8910155464843cd26"), "num" : 1, "hobby" : [ "football" ], "address" : { "title" : { "shegn" : "GD", "qu" : "nanhai" } } }
+{ "_id" : ObjectId("603a82d8910155464843cd27"), "num" : 2, "hobby" : [ "tenis" ], "address" : { "title" : { "shegn" : "SH", "qu" : "nanhai" } } }
+{ "_id" : ObjectId("603a82e6910155464843cd28"), "num" : 3, "hobby" : [ "t3enis" ], "address" : { "title" : { "shegn" : "S3H", "qu" : "nanhai" } } }
+{ "_id" : ObjectId("603a82f3910155464843cd29"), "num" : 4, "hobby" : [ "t3enis" ], "address" : { "title" : { "shegn" : "S4H", "qu" : "hai" } } }
+> db.users.find({}, {"address.title.shegn": 1})
+{ "_id" : ObjectId("603a82c8910155464843cd26"), "address" : { "title" : { "shegn" : "GD" } } }
+{ "_id" : ObjectId("603a82d8910155464843cd27"), "address" : { "title" : { "shegn" : "SH" } } }
+{ "_id" : ObjectId("603a82e6910155464843cd28"), "address" : { "title" : { "shegn" : "S3H" } } }
+{ "_id" : ObjectId("603a82f3910155464843cd29"), "address" : { "title" : { "shegn" : "S4H" } } }
+
+skip和limit已经没有什么神秘的了，这些查询选项总是如期望运行。但我们应该小心使用skip（值大于10000），因为这种查询服务要求扫描的文档等于skip值。假如我们在对百万个文档按日期降序进行分页排序，每页有10个结果，这意味着查询显示第50000页面包含50万个skip，这种效率很低。更好的策略是完全忽略skip并且将范围添加到查询
+
+
+--- 《第六章》 聚合
+聚合框架是MongoDB的高级查询语言，它允许我们通过的转换和合并由多个文档中的数据来生成新的在单个文档里不存在的文档信息。
+
+为调用聚合框架就要定义一个管道.聚合管道里的每一步输出都作为下一步的输入。每一步都在输入文档执行单个操作并生成输出文档。
+聚合管道操作包含下面几个部分：
+$project: --- 指定输出文档里的字段（项目化）
+$match -- 选择要处理的文档，与find()类似
+$limit -- 限制传递给下一步的文档数量
+$skip -- 跳过一定数量的文档
+$unwind -- 扩展数组，为每个数组入口生成一个输出文档。
+$group -- 根据key来分组文档。
+$sort -- 排序文档
+$geoNear -- 选择某个地理位置附件的文档
+$out -- 把管道的结果写入某个集合
+$redact -- 控制特定数据的访问
+
+注意，聚合管道里的结果是个光标，指向允许处理任意数量结果，每次一个文档的指针。要查询单个文档，可以使用next()函数返回光标中的第一个文档。
+注意输入文档的字段通常通过前缀美元符($)指定
+> db.users.aggregate([ {$match: {"num": 1}}, {$group: {_id: "$num", count : {$sum : 1}}} ])
+{ "_id" : 1, "count" : 4 }
+
+注意!!!: 非常重要的是$match要在$group面前，我们不能搞反了顺序，把$match放到$group后面。返回的结果是一样的。但是这样做会让MongoDB计算所有商品的评价数量，然后抛弃所有的，只保留一个结果。通过$match前置，就可以大大减少$group操作符要处理的文档数量。
+
