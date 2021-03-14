@@ -485,3 +485,186 @@ $redact -- 控制特定数据的访问
 
 注意!!!: 非常重要的是$match要在$group面前，我们不能搞反了顺序，把$match放到$group后面。返回的结果是一样的。但是这样做会让MongoDB计算所有商品的评价数量，然后抛弃所有的，只保留一个结果。通过$match前置，就可以大大减少$group操作符要处理的文档数量。
 
+重塑文档:
+MongoDB的聚合管道包含许多可以用来重塑文档的函数，因此可以生成一个包含最初文档没有的字段的新文档。我们通常会与$project操作符一起使用这些函数。
+最简单的重塑功能就是把一个字段重命名:
+> db.users.find()
+{ "_id" : 1, "subject" : [ "computer" ], "name" : "cheer", "date" : ISODate("2021-03-14T10:35:48.844Z") }
+{ "_id" : 2, "subject" : [ "science" ], "name" : "cheer1", "date" : ISODate("2021-03-14T10:36:11.991Z") }
+{ "_id" : 4, "subject" : [ "history" ], "name" : "cheer2", "date" : ISODate("2021-03-14T10:37:37.864Z") }
+{ "_id" : 5, "subject" : [ "social" ], "name" : "cheer3", "date" : ISODate("2021-03-14T10:37:40.757Z") }
+{ "_id" : 6, "subject" : [ "math" ], "name" : "cheer4", "date" : ISODate("2021-03-14T10:37:43.144Z") }
+{ "_id" : 7, "subject" : [ "Chinese" ], "name" : "cheer5", "date" : ISODate("2021-03-14T10:37:45.280Z") }
+{ "_id" : 8, "subject" : [ "English" ], "name" : "cheer6", "date" : ISODate("2021-03-14T10:37:47.721Z") }
+> db.users.aggregate([
+... {$project: {newName: "$_id"}}
+... ])
+{ "_id" : 1, "newName" : 1 }
+{ "_id" : 2, "newName" : 2 }
+{ "_id" : 4, "newName" : 4 }
+{ "_id" : 5, "newName" : 5 }
+{ "_id" : 6, "newName" : 6 }
+{ "_id" : 7, "newName" : 7 }
+{ "_id" : 8, "newName" : 8 }
+
+--字符串函数, 允许我们操作字符串
+$concat:  连接2个或者更多字符串为一个字符串
+$strcasecmp : 大小写敏感比较，返回数字
+$substr: 获取字符串的自传
+$toLower: 转换为小写字符串
+$toUpper: 转换为大写字符串
+> db.users.aggregate([
+... {$project: {substrName: {$substr: ["$name", 2, 6]}, upperName: {$toUpper: "$name"}}}
+... ])
+{ "_id" : 1, "substrName" : "eer", "upperName" : "CHEER" }
+{ "_id" : 2, "substrName" : "eer1", "upperName" : "CHEER1" }
+{ "_id" : 4, "substrName" : "eer2", "upperName" : "CHEER2" }
+{ "_id" : 5, "substrName" : "eer3", "upperName" : "CHEER3" }
+{ "_id" : 6, "substrName" : "eer4", "upperName" : "CHEER4" }
+{ "_id" : 7, "substrName" : "eer5", "upperName" : "CHEER5" }
+{ "_id" : 8, "substrName" : "eer6", "upperName" : "CHEER6" }
+
+-- 算数运算函数
+$add 求和
+$divide 除法
+$mod 求余数
+$multiply 升级
+$subtract 减法
+
+> db.users.aggregate([ {$project: {add:{$add: ["$_id", 1]}, divide: {$divide: ["$_id", 1]}, subtract: {$subtract: ["$_id", 1]}}} ])
+{ "_id" : 1, "add" : 2, "divide" : 1, "subtract" : 0 }
+{ "_id" : 2, "add" : 3, "divide" : 2, "subtract" : 1 }
+{ "_id" : 4, "add" : 5, "divide" : 4, "subtract" : 3 }
+{ "_id" : 5, "add" : 6, "divide" : 5, "subtract" : 4 }
+{ "_id" : 6, "add" : 7, "divide" : 6, "subtract" : 5 }
+{ "_id" : 7, "add" : 8, "divide" : 7, "subtract" : 6 }
+{ "_id" : 8, "add" : 9, "divide" : 8, "subtract" : 7 }
+
+--日期函数
+$dayofYear: 一年365天中的某一天
+$dayofMonth 一月中的某天
+$dayofWeek 一周中的某一天，1表示周日
+$year 日期的年份
+$month 日期的月份 1~12
+$week 一年中的某一周,0~53
+$hour 日期中的小时,0~23
+$minute 日期中的分钟 0~59
+$second 日期中的秒 0~59
+$millisecond 日期中的毫秒  0~999
+
+> db.users.aggregate([ {$project: {day: {"$dayOfYear": "$date"}, month: {"$month": "$date"}, week: {"$dayOfWeek": "$date"}, hour: {"$hour":"$date"}}} ])
+{ "_id" : 1, "day" : 73, "month" : 3, "week" : 1, "hour" : 10 }
+{ "_id" : 2, "day" : 73, "month" : 3, "week" : 1, "hour" : 10 }
+{ "_id" : 4, "day" : 73, "month" : 3, "week" : 1, "hour" : 10 }
+{ "_id" : 5, "day" : 73, "month" : 3, "week" : 1, "hour" : 10 }
+{ "_id" : 6, "day" : 73, "month" : 3, "week" : 1, "hour" : 10 }
+{ "_id" : 7, "day" : 73, "month" : 3, "week" : 1, "hour" : 10 }
+{ "_id" : 8, "day" : 73, "month" : 3, "week" : 1, "hour" : 10 }
+
+--逻辑函数
+$and true 与操作如果数组内所有的值都为true，则返回true
+$cmp 如果两个数相等就返回0
+$cond if ... then ... else 条件逻辑
+$eq 两个值是否相等
+$gt 值1是否大于值2
+$get 值1是否大于等于值2
+$ifNull 把null值/表达式转换为特定的值
+$lt 值1是否小于值2
+$lte 值1是否小于等于值2
+$ne 值1是否不等于值2
+$not 取反操作
+$or 或，如果数组有一个true，就返回true
+> db.users.aggregate([ {$project: {eq: {"$eq": ["$_id", 1]}}} ])
+{ "_id" : 1, "eq" : true }
+{ "_id" : 2, "eq" : false }
+{ "_id" : 4, "eq" : false }
+{ "_id" : 5, "eq" : false }
+{ "_id" : 6, "eq" : false }
+{ "_id" : 7, "eq" : false }
+{ "_id" : 8, "eq" : false }
+
+-- 集合操作符
+$setEquals  如果两个集合的元素完全相同，则为true
+$setIntersection 返回两个集合的公共元素
+$setDifference 返回第一个集合中与第二个集合不同的元素
+$setUnion 合并集合
+$setIsSubset 如果第二个集合为第一个集合的子集，则为true
+$anyElementTrue: 如果某个集合元素为true，则为true
+$allElementsTrue true 如果所有集合都为true，则为true
+> db.users.aggregate([ {"$project": {union: {"$setUnion": ["$subject", ["test11"]]}}} ])
+{ "_id" : 1, "union" : [ "computer", "test11" ] }
+{ "_id" : 2, "union" : [ "science", "test11" ] }
+{ "_id" : 4, "union" : [ "history", "test11" ] }
+{ "_id" : 5, "union" : [ "social", "test11" ] }
+{ "_id" : 6, "union" : [ "math", "test11" ] }
+{ "_id" : 7, "union" : [ "Chinese", "test11" ] }
+{ "_id" : 8, "union" : [ "English", "test11" ] }
+
+-- 其他函数
+$meta 文本搜索
+$size 返回数组大小
+$map 对数组的每个成员应用表达式
+$let 定义表达式内使用的变量
+$literal 返回表达式的值,而不评估它。	
+
+6.5 理解聚合管道性能
+以下是主要影响聚合管道性能的关键点：
+1. 尽早在管道里尝试减少文档的数量和大小
+2. 索引只能用于$match和$sort操作，而且可以大大加速查询
+3.在管道使用$match 和$sort之外的操作符后不能使用索引
+4.如果使用分片(分片存储大数据集合)，则$match和$project会在单独的片上执行。一旦使用了其他操作符，其余的管道将会在主要片上执行。
+有时候，特别是当使用聚合框架的时候要处理大量的数据，此时索引不是恰当的方式。但我们必须统计数据，通常我们可以提前生成数据并且使用$out存储到集合里。
+
+--聚合管道选项
+我们可以为aggregate()传递第二个参数来指定聚合调用,选项参数如下
+1. explain() 运行管道并且只返回管道处理详细信息
+> db.users.aggregate([ {$group: {_id: "$_id", sum : {$sum: true}}} ], {explain: true})
+2. allowDiskUse -- 使用磁盘存储数据
+如果我们处理超大型数据，管道返回了超过MongoDB RAM内存限制的100MB数据。修复数据很简单，就是使用allDiskUse:true参数就可以了
+通常来说，使用allDiskUse参数可能降低管道的性能，所以只推荐在需要的时候使用。正如之前所说的，我们应该尝试限制管道处理文档的数量和带下，使用$match选择处理的文档，使用$project选择要处理的字段。
+3. cursor-- 指定初始批处理的大小
+聚合管道返回的光标支持如下调用:
+cursor.hasNext() -- 确定结果集是否包含下一个元素
+cursor.next() -- 返回结果集的下一个文档
+cursor.toArray() --遍历结果集的每一行
+cursor.forEach() --遍历结果集的每一行
+cursor.map() -- 年里结果集的每一行，返回一个结果数组
+cursort.itcount() -- 返回结果数量 -
+cursor.pretty() -- 显示格式化结果
+
+> db.users.aggregate([ {$group: {_id: "$name"}} ], {cursor:{batchSize: 3}})
+{ "_id" : "cheer5" }
+{ "_id" : "cheer2" }
+{ "_id" : "cheer3" }
+{ "_id" : "cheer1" }
+{ "_id" : "cheer6" }
+{ "_id" : "cheer" }
+{ "_id" : "cheer4" }
+> db.users.aggregate([ {$group: {_id: "$name"}} ], {cursor:{batchSize: 3}}).hasNext()
+true
+> db.users.aggregate([ {$group: {_id: "$name"}} ], {cursor:{batchSize: 3}}).next()
+{ "_id" : "cheer5" }
+> db.users.aggregate([ {$group: {_id: "$name"}} ], {cursor:{batchSize: 3}}).toArray()
+[
+        {
+                "_id" : "cheer1"
+        },
+        {
+                "_id" : "cheer6"
+        },
+        {
+                "_id" : "cheer5"
+        },
+        {
+                "_id" : "cheer2"
+        },
+        {
+                "_id" : "cheer3"
+        },
+        {
+                "_id" : "cheer4"
+        },
+        {
+                "_id" : "cheer"
+        }
+]
