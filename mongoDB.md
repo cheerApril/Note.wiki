@@ -668,3 +668,244 @@ true
                 "_id" : "cheer"
         }
 ]
+
+第7章: 更新，原子操作和删除
+文档更新概要
+-- 通过替换更改
+> db.users.find({_id: 1})
+{ "_id" : 1, "subject" : [ "computer" ], "name" : "cheer", "date" : ISODate("2021-03-14T10:35:48.844Z") }
+> db.users.update({_id: 1}, {"update": true})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.users.find({_id: 1})
+{ "_id" : 1, "update" : true }
+
+-- 通过操作符修改, 使用$set是几个特殊更新操作符之一，用于修改单个文档的name。这种情况下，更新请求更具目标性：找到文档，然后修改
+> db.users.find({_id: 2})
+{ "_id" : 2, "subject" : [ "science" ], "name" : "cheer1", "date" : ISODate("2021-03-14T10:36:11.991Z") }
+> db.users.update({_id: 2}, {$set: {"name": "newName"}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.users.find({_id: 2})
+{ "_id" : 2, "subject" : [ "science" ], "name" : "newName", "date" : ISODate("2021-03-14T10:36:11.991Z") }
+> 
+
+替换更新跟目标更新的优缺点:
+替换是更通用的做法。但是目标更新通常可以获得更好的性能，因为，不需要往返服务器来获取并修改文档数据。而且，更要重要的是文档更新通常很少。因此，频繁使用目标更新意味着可以在序列化和传输数据上花费更少的时间。
+此外，目标更新允许原子更新文档。例如，如果通过替换更新增加计数器，就可能会出现问题。如果读写之间发生变化修改呢？唯一的方式是使用乐观锁来实现原子更新。使用目标更新，可以使用$inc来原子性修改计数器。这意味着，即使大并发更新，每个$inc都会隔离操作，要么成功要么失败。
+
+乐观锁定模式: 乐观锁定模式是一种确保干净更新数据但是不需要锁定数据的技术。但用户尝试保存修改的时候，可以包含一个尝试更新的时间戳，如果时间戳比更新保存的版本时间旧，就不允许更新。否则，就允许更新。
+使用悲观锁定模式，记录会在事务里第一次访问时被锁定，直到事务结束，在此期间无法进行其他事务访问。
+
+multi: 多个文档更新操作，如果没有multi只会更新第一个匹配的, 注意的是在文档级更新是原子性的，这意味着一条更新10个文档的语句的可能在更新3个文档后由于某些的原因失败。应用程序必须根据自己的策略来处理这些失败。
+> db.foundation.find()
+{ "_id" : 1, "entityType" : 1, "gaissonHero" : [ { "uid" : 1, "name" : "张飞", "hp" : 3 }, { "uid" : 1, "name" : "刘备", "hp" : 12 } ], "food" : 2 }
+{ "_id" : 2, "entityType" : 1, "gaissonHero" : [ { "uid" : 1, "name" : "张飞1", "hp" : 3 }, { "uid" : 1, "name" : "刘备1", "hp" : 12 } ] }
+{ "_id" : 3, "entityType" : 1, "gaissonHero" : [ { "uid" : 1, "name" : "关羽", "hp" : 3 }, { "uid" : 1, "name" : "关心", "hp" : 12 } ] }
+{ "_id" : 4, "entityType" : 2, "gaissonHero" : [ { "uid" : 1, "name" : "马超", "hp" : 3 }, { "uid" : 1, "name" : "马虎", "hp" : 12 } ], "food" : 1 }
+{ "_id" : 5, "entityType" : 2, "gaissonHero" : [ { "uid" : 1, "name" : "黄忠", "hp" : 3 }, { "uid" : 1, "name" : "黄色", "hp" : 12 } ], "food" : 1 }
+> db.foundation.update({"entityType": 2}, {$set: {"food": 3}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.foundation.update({"entityType": 2}, {$set: {"food": 4}}, {multi: true})
+WriteResult({ "nMatched" : 2, "nUpserted" : 0, "nModified" : 2 })
+> db.foundation.find()
+{ "_id" : 1, "entityType" : 1, "gaissonHero" : [ { "uid" : 1, "name" : "张飞", "hp" : 3 }, { "uid" : 1, "name" : "刘备", "hp" : 12 } ], "food" : 2 }
+{ "_id" : 2, "entityType" : 1, "gaissonHero" : [ { "uid" : 1, "name" : "张飞1", "hp" : 3 }, { "uid" : 1, "name" : "刘备1", "hp" : 12 } ] }
+{ "_id" : 3, "entityType" : 1, "gaissonHero" : [ { "uid" : 1, "name" : "关羽", "hp" : 3 }, { "uid" : 1, "name" : "关心", "hp" : 12 } ] }
+{ "_id" : 4, "entityType" : 2, "gaissonHero" : [ { "uid" : 1, "name" : "马超", "hp" : 3 }, { "uid" : 1, "name" : "马虎", "hp" : 12 } ], "food" : 4 }
+{ "_id" : 5, "entityType" : 2, "gaissonHero" : [ { "uid" : 1, "name" : "黄忠", "hp" : 3 }, { "uid" : 1, "name" : "黄色", "hp" : 12 } ], "food" : 4 }
+
+输入位置定位符.这个符号($在gaissonHero.$)中使用自己来替代匹配选择器数组元素的索引，启用更新
+> db.foundation.update({"gaissonHero.uid": 1}, {$set: {"gaissonHero.$.uid": 2}})
+
+--- 原子文档处理
+findAndModify命令
+这个命令允许我们在同一个往返过程原子更新文档并返回它。原子更新就是一个不会被其他更新中断或者其他操作交互的操作。如果用户在我们找到这个文档后修改之前尝试修改此文档尼？这个查找不会成功。原子更新会阻止这个情况，所有其他操作必须等待原子更新完成才行。
+
+这个命令需要拆分"query"和"update"
+> db.foundation.find()
+{ "_id" : 1, "diamod" : 1 }
+{ "_id" : 2, "diamod" : 1 }
+{ "_id" : 3, "entityType" : 1, "gaissonHero" : [ { "uid" : 1, "name" : "关羽", "hp" : 3 }, { "uid" : 1, "name" : "关心", "hp" : 12 } ] }
+{ "_id" : 4, "entityType" : 2, "gaissonHero" : [ { "uid" : 1, "name" : "马超", "hp" : 3 }, { "uid" : 1, "name" : "马虎", "hp" : 12 } ], "food" : 4 }
+{ "_id" : 5, "entityType" : 2, "gaissonHero" : [ { "uid" : 1, "name" : "黄忠", "hp" : 3 }, { "uid" : 1, "name" : "黄色", "hp" : 12 } ], "food" : 4 }
+> db.foundation.findAndModify({
+... query:{diamod: 1},
+... update:{$set: {fakeDiamod: 3}}
+... })
+{ "_id" : 1, "diamod" : 1 }                --默认情况下.findAndModify会返回文档更新之后的装填
+> db.foundation.findAndModify({ query:{diamod: 1}, update:{$set: {fakeDiamod: 322}} , "new":true})   --设置"new":true之后会返回修改之后的文档
+{ "_id" : 1, "diamod" : 1, "fakeDiamod" : 322 }
+> db.foundation.findAndModify({ query:{diamod: 1}, update:{$set: {fakeDiamod: 322}} })
+{ "_id" : 1, "diamod" : 1, "fakeDiamod" : 322 }
+
+-- upserts
+有个问题非常常见，就是当文档存在时更新，文档不存在时插入数据。我们可以使用upsert来处理这种常见的问题。如果查询选择器匹配，更新正常执行。如果没有匹配的文档，就会插入新的文档。新文档的字段是查询选择器和目标更新文档的逻辑合并
+> db.foundation.update({"entityType": 3}, {$set: {"rank": 1000}}, {upsert: true})
+WriteResult({
+        "nMatched" : 0,
+        "nUpserted" : 1,
+        "nModified" : 0,
+        "_id" : ObjectId("6053dbf988ba9b13adfd8077")
+})
+> db.foundation.find()
+{ "_id" : 1, "diamod" : 1, "fakeDiamod" : 322 }
+{ "_id" : 2, "diamod" : 1 }
+{ "_id" : 3, "entityType" : 1, "gaissonHero" : [ { "uid" : 1, "name" : "关羽", "hp" : 3 }, { "uid" : 1, "name" : "关心", "hp" : 12 } ] }
+{ "_id" : 4, "entityType" : 2, "gaissonHero" : [ { "uid" : 1, "name" : "马超", "hp" : 3 }, { "uid" : 1, "name" : "马虎", "hp" : 12 } ], "food" : 4 }
+{ "_id" : 5, "entityType" : 2, "gaissonHero" : [ { "uid" : 1, "name" : "黄忠", "hp" : 3 }, { "uid" : 1, "name" : "黄色", "hp" : 12 } ], "food" : 4 }
+{ "_id" : ObjectId("6053dbf988ba9b13adfd8077"), "entityType" : 3, "rank" : 1000 }
+> db.foundation.update({"entityType": 3}, {$set: {"rank": 1}}, {upsert: true})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.foundation.find()
+{ "_id" : 1, "diamod" : 1, "fakeDiamod" : 322 }
+{ "_id" : 2, "diamod" : 1 }
+{ "_id" : 3, "entityType" : 1, "gaissonHero" : [ { "uid" : 1, "name" : "关羽", "hp" : 3 }, { "uid" : 1, "name" : "关心", "hp" : 12 } ] }
+{ "_id" : 4, "entityType" : 2, "gaissonHero" : [ { "uid" : 1, "name" : "马超", "hp" : 3 }, { "uid" : 1, "name" : "马虎", "hp" : 12 } ], "food" : 4 }
+{ "_id" : 5, "entityType" : 2, "gaissonHero" : [ { "uid" : 1, "name" : "黄忠", "hp" : 3 }, { "uid" : 1, "name" : "黄色", "hp" : 12 } ], "food" : 4 }
+{ "_id" : ObjectId("6053dbf988ba9b13adfd8077"), "entityType" : 3, "rank" : 1 }
+
+------ 更新操作符
+$inc 可以使用$inc来增加或减少一个数值: （更新的值的类型必须是number）
+> db.foundation.update({"_id": 1}, {$inc: {diamod: 2}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+
+$unset 会从文档中删除提供的key
+>  db.army.find()
+{ "_id" : 1, "heros" : [ 1, 2, 3 ], "soldiers" : { "solderType" : 1, "cnt" : 2 }, "name" : "cheer的军队" }
+> db.army.update({}, {$unset: {name: 1}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.army.find()
+{ "_id" : 1, "heros" : [ 1, 2, 3 ], "soldiers" : { "solderType" : 1, "cnt" : 2 } }
+> db.army.update({}, {$unset: {"soldiers.soldierType": 1}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 0 })
+> db.army.find()
+{ "_id" : 1, "heros" : [ 1, 2, 3 ], "soldiers" : { "solderType" : 1, "cnt" : 2 } }
+> db.army.update({}, {$unset: {'soldiers.cnt': 1}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.army.find()
+{ "_id" : 1, "heros" : [ 1, 2, 3 ], "soldiers" : { "solderType" : 1 } }
+> db.army.update({}, {$pop: {heros: -1}})                       -- 注意，在单个数组元素上使用$unset可能无法像我们期望的那样准确的工作。它仅仅会设置元素的值为null而不是删除元素。要完全删除元素。可以看一下$pull和$pop操作符
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.army.find()
+{ "_id" : 1, "heros" : [ 2, 3 ], "soldiers" : { "solderType" : 1 } }
+
+$rename 修改key的名字
+> db.foundation.update({"_id": 1}, {$rename: {'diamod': 'realdiamond'}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.foundation.find({"_id": 1})
+{ "_id" : 1, "fakeDiamod" : 322, "realdiamond" : 3 }
+
+$setOnInsert 只会在新增的时候才会写入某个值
+> db.army.update({}, {$inc: {"number": 1}, $setOnInsert: {state: "free"}}, {upsert: true})
+WriteResult({
+        "nMatched" : 0,
+        "nUpserted" : 1,
+        "nModified" : 0,
+        "_id" : ObjectId("6056c53f88ba9b13adfd815f")
+})
+> db.army.find()
+{ "_id" : ObjectId("6056c53f88ba9b13adfd815f"), "number" : 1, "state" : "free" }
+> db.army.update({}, {$inc: {"number": 1}, $setOnInsert: {state: "free"}}, {upsert: true})   -- 执行更新操作只会更新number
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.army.find()
+{ "_id" : ObjectId("6056c53f88ba9b13adfd815f"), "number" : 2, "state" : "free" }
+
+-- 数组更新操作符
+$push 在数组后面组价值
+
+> db.army.insert({"_id": 1, "heros": ["刘备", "张飞"]})
+WriteResult({ "nInserted" : 1 })
+> db.army.update({"_id": 1}, {$push: {"heros": "关于"}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.army.find()
+{ "_id" : 1, "heros" : [ "刘备", "张飞", "关于" ] }
+
+$each 如果要在一次更新里添加多个更新，则可以组合$each和$push
+> db.army.find()
+{ "_id" : 1, "heros" : [ "刘备", "张飞", "关于" ] }
+> db.army.update({"_id": 1}, {$push: {heros: {$each: ["马超", "黄忠"]}}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.army.find()
+{ "_id" : 1, "heros" : [ "刘备", "张飞", "关于", "马超", "黄忠" ] }
+
+$slice: 其目的是方便管理经常更新的数组。当向数组添加值但是不想数组太大的时候，这个操作符非常有用、它必须与$push，$each操作符一起使用，允许用来剪短数组的大小，删除旧的值。
+传递给slice的值必须是小于等于0
+> db.army.find()
+{ "_id" : 1, "heros" : [ "刘备", "张飞", "关于", "马超", "黄忠" ] }
+> db.army.update({"_id":1}, {$push: {heros: {$each: ["诸葛亮", "黄月英"], $slice: -3}}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.army.find()
+{ "_id" : 1, "heros" : [ "黄忠", "诸葛亮", "黄月英" ] } 
+> db.army.update({"_id": 1}, {$push: {"heros": {$each: ["曹操", "孙权"], $slice: 0}}})   -- 0会把数组裁剪为0的大小
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.army.find()
+{ "_id" : 1, "heros" : [ ] }
+
+$sort 帮助更新数组，一般删除的时候会按照排序之后删除 $sort也是一般配合$push,$each,$slice一起使用
+
+> db.army.find()
+{ "_id" : 1, "soldiers" : [ { "cnt" : 1 }, { "cnt" : 2 }, { "cnt" : 4 }, { "cnt" : 1 } ] }
+> db.army.update({"_id":1}, {$push: {soldiers: {$each: [{cnt : 3}, {cnt: 4444}], $slice: -3, $sort: {cnt : 1}}}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.army.find()
+{ "_id" : 1, "soldiers" : [ { "cnt" : 3 }, { "cnt" : 4 }, { "cnt" : 4444 } ] }
+> db.army.update({"_id":1}, {$push: {soldiers: {$each: [{cnt : 3}, {cnt: 1}], $slice: -3, $sort: {cnt :-1}}}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.army.find()
+{ "_id" : 1, "soldiers" : [ { "cnt" : 3 }, { "cnt" : 3 }, { "cnt" : 1 } ] }
+
+$addToSet 需要往数组添加不存在的元素的时候使用
+> db.army.find()
+{ "_id" : 1, "soldiers" : [ { "cnt" : 3 }, { "cnt" : 3 }, { "cnt" : 1 } ] }
+> db.army.update({"_id": 1}, {$addToSet: {"soldiers": {"cnt": 4}}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.army.find()
+{ "_id" : 1, "soldiers" : [ { "cnt" : 3 }, { "cnt" : 3 }, { "cnt" : 1 }, { "cnt" : 4 } ] }
+> db.army.update({"_id": 1}, {$addToSet: {soldiers: {$each:[{"cnt": 1, "cnt": 2}]}}})  ------ $each一定要配合$push跟$addToSet一起使用
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.army.find()         
+{ "_id" : 1, "soldiers" : [ { "cnt" : 3 }, { "cnt" : 3 }, { "cnt" : 1 }, { "cnt" : 4 }, { "cnt" : 2 } ] }
+
+$pop 从数组中删除元素
+> db.army.update({"_id": 1}, {$pop: { "soldiers": 1}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.army.find()
+{ "_id" : 1, "soldiers" : [ { "cnt" : 3 }, { "cnt" : 3 }, { "cnt" : 1 }, { "cnt" : 4 } ] }
+> db.army.update({"_id": 1}, {$pop: { "soldiers": -1}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.army.find()
+{ "_id" : 1, "soldiers" : [ { "cnt" : 3 }, { "cnt" : 1 }, { "cnt" : 4 } ] }
+
+$bit 按位运算
+$pull pull是pop的复杂形势。使用$pull 可以通过值精确指定要删除的元素，而且他可以传递查询作为参数来选择要拉取的元素。
+
+> db.army.update({"_id": 1}, {$pull: {"soldiers": {cnt: 3}}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.army.find()
+{ "_id" : 1, "soldiers" : [ { "cnt" : 1 }, { "cnt" : 4 } ] }
+> db.army.update({"_id": 1}, {$pull: {"soldiers": {$gt: {cnt : 3}}}})
+WriteResult({ "nMatched" : 1, "nUpserted" : 0, "nModified" : 1 })
+> db.army.find()
+{ "_id" : 1, "soldiers" : [ { "cnt" : 1 } ] }
+
+--- findAndModify命令的
+有许多参数可以控制次命令
+query -- 查询选择器，默认为{}
+update -- 指定更新文档，默认为{}
+remove -- 布尔值,为true则返回删除的对象，默认是false
+new -- 布尔值，true就返回修改后的文档。默认是false
+sort -- 指定排序的方向。
+fields -- 指定值只返回的文档
+upsert -- 布尔值，如果文档不存在的时候创建
+
+-- 并发，原子性和隔离
+MongoDB并发的工作原理
+在MongoDb3,0版本中,wirdTiger存储引擎工作在集合级别，提供了更加强大的文档级别的锁。，其他存储引起可能提供了类似的特性
+第二个优化就是针对血锁，但如果某个写操作需要长时间完成，那么所有其他的读和写操作都会被阻塞，当前的接近方案就是允许这种长时间运行的操作为其他读/写让路。当一个操作的屈服时，它会暂停，并释放锁，后面再重写启动
+当我们需要某些操作不屈服，就是需要先删除后更新等需要先后顺序的操作的时候。$isolated参数可以保持操作独立，而不会让路。
+> db.army.remove({}, {$isolated: true})
+
+-- 更新性能注意事项
+更新磁盘文档有三种方式
+第一种更新最高效，当只更新文档里的单个值并且BSON文档大小不会改变时才发生
+第二种更新是修改文档的大小和数据结构。BSON文档表示未字节数组
+第三种更新是重写一个文档。如果文档扩大，但是不能满足现在磁盘空间。则不仅仅需要重写，还需要移动到新的空间里。这种移动操作如果经常发生，则会非常安规。MongoDB会通过动态调整集合分配预留空间的填充因子来优化这种文档。这以为这当一个集合中有许多文档需要文档迁移更新时，内部预留空间的填充因子会增加的。填充因此会乘以每个插入文档的大小来获取额外的空间。
