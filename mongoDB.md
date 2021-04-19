@@ -482,8 +482,65 @@ $redact -- 控制特定数据的访问
 注意输入文档的字段通常通过前缀美元符($)指定
 > db.users.aggregate([ {$match: {"num": 1}}, {$group: {_id: "$num", count : {$sum : 1}}} ])
 { "_id" : 1, "count" : 4 }
-
+> db.users.aggregate([{$match: {"num": 1}},{$group: { _id: "$num", averge: {$avg: "$id"}}}]) -- average 输出平均分
+> db.users.aggregate([{$match: {"num": {"$in": [1, 2, 3]}}},{$group: { _id: "$num", averge: {$avg: "$id"}}}]).toArray() -- toArray()为每"$num"统计
 注意!!!: 非常重要的是$match要在$group面前，我们不能搞反了顺序，把$match放到$group后面。返回的结果是一样的。但是这样做会让MongoDB计算所有商品的评价数量，然后抛弃所有的，只保留一个结果。通过$match前置，就可以大大减少$group操作符要处理的文档数量。
+
+-- 连接集合
+虽然从MongoDB 2.6 开始MongoDB不允许自动连接，但是有多种方式提供等价的SQL连接
+一种选择是使用forEach函数来处理聚合命令返回的光标，并且使用伪连接添加名字。
+> db.users.aggregate([{$group: {_id: "$num"}}]).forEach(function( doc){ 
+	doc.value = 1; 
+	db.usersForEach.insertOne(doc);
+})
+db.users.
+> show collections
+users
+usersForEach
+> db.usersForEach.find()
+{ "_id" : 1, "value" : 1 }
+{ "_id" : 2, "value" : 1 }
+{ "_id" : 3, "value" : 1 }
+注意：！！！伪连接很慢
+
+使用$out操作符，可以自动把聚合管道结果的保存到即集合里。如果集合不存在，则$out操作符将会吃醋昂见一个集合，或者如果存在就会完全去掉现有的集合。此外，如果创建新的集合失败的话，MOngoDB不会修改的之前的集合。
+> db.users.aggregate([
+... {$group: {_id: "$num", _sum: {$sum: 1}}},
+... {$out: "outPutUsers"}
+... ])
+> db.outPutUsers.find()
+{ "_id" : 1, "_sum" : 4 }
+{ "_id" : 2, "_sum" : 2 }
+{ "_id" : 3, "_sum" : 1 }
+> db.users.aggregate([ {$group: {_id: "$num", _num: {$sum: 1}}}, {$out: "outPutUsers"} ])
+> db.outPutUsers.find()
+{ "_id" : 2, "_num" : 2 }
+{ "_id" : 3, "_num" : 1 }
+{ "_id" : 1, "_num" : 4 }
+
+$project 操作符允许我们过滤可以传递给管道下一个阶段的字段。虽然$mathc允许我们通过限制文档数量传递下一步的数据量，但是$project可以用来限制每个传给下一步文档的大小。限制每个文档的大小可以改善性能，尤其是在处理打文档并且只需要每个文档一部分数据的时候。
+
+> db.users.aggregate([ {$project: {num:1}} ])
+{ "_id" : ObjectId("603ec6742425f8a1f9f5542b"), "num" : 1 }
+{ "_id" : ObjectId("603ec6772425f8a1f9f5542c"), "num" : 1 }
+{ "_id" : ObjectId("603ec6792425f8a1f9f5542d"), "num" : 1 }
+{ "_id" : ObjectId("603ec67c2425f8a1f9f5542e"), "num" : 1 }
+{ "_id" : ObjectId("603ec6822425f8a1f9f5542f"), "num" : 2 }
+{ "_id" : ObjectId("603ec6852425f8a1f9f55430"), "num" : 2 }
+{ "_id" : ObjectId("603ec68a2425f8a1f9f55431"), "num" : 3 }
+
+$unwind，这个操作符允许我们扩展数组，为每个输入文档的数组生成一个输出文档。因此，它可以额提供另外一种类型MongoDB连接，这样我们就可以使用每个子文档去连接文档。 
+> db.users.find()
+{ "_id" : ObjectId("60410011932c18c2765ba38d"), "id" : 1, "skill" : [ "basketball" ] }
+{ "_id" : ObjectId("60410018932c18c2765ba38e"), "id" : 2, "skill" : [ "ball" ] }
+{ "_id" : ObjectId("6041001e932c18c2765ba38f"), "id" : 3, "skill" : [ "football" ] }
+{ "_id" : ObjectId("6041013e932c18c2765ba390"), "id" : 1, "skill" : [ "basketball", "tenis" ] }
+> db.users.aggregate([ {$project: {skill: 1}}, {$unwind: '$skill'}, {$group: {_id: '$skill'}} ])
+{ "_id" : "tenis" }
+{ "_id" : "football" }
+{ "_id" : "basketball" }
+{ "_id" : "ball" }
+聚合管道里的第一个操作符$projcect, 限制传递给下一阶段的字段属性，它对于使用$unwind操作符非常重要。使用$unwind将会为数组里的每个元素生成一个输出文档，当想要的限制这些输出结果的大小时，$project操作符的作用就体现出来了
 
 重塑文档:
 MongoDB的聚合管道包含许多可以用来重塑文档的函数，因此可以生成一个包含最初文档没有的字段的新文档。我们通常会与$project操作符一起使用这些函数。
@@ -668,6 +725,8 @@ true
                 "_id" : "cheer"
         }
 ]
+
+
 
 第7章: 更新，原子操作和删除
 文档更新概要
@@ -909,3 +968,1315 @@ MongoDB并发的工作原理
 第一种更新最高效，当只更新文档里的单个值并且BSON文档大小不会改变时才发生
 第二种更新是修改文档的大小和数据结构。BSON文档表示未字节数组
 第三种更新是重写一个文档。如果文档扩大，但是不能满足现在磁盘空间。则不仅仅需要重写，还需要移动到新的空间里。这种移动操作如果经常发生，则会非常安规。MongoDB会通过动态调整集合分配预留空间的填充因子来优化这种文档。这以为这当一个集合中有许多文档需要文档迁移更新时，内部预留空间的填充因子会增加的。填充因此会乘以每个插入文档的大小来获取额外的空间。
+
+
+-----------第8章 《索引与查询优化》
+索引规则:
+(1): 索引可以大大减少要处理的文档的数量。没有适当的索引，唯一满足条件的查询方式就是扫描全部文档，直到找到满足条件的查询。这通常指的是查询整个集合。
+(2):唯一的单键索引将会用来处理查询。对于包含多个键的查询，包含这些键的复合索引是最好的解决方案。
+(3):如果的ingredient配料上有索引，并且还有一个复合索引ingredient-name，就可以考虑删除一个索引。更具体地说，如果有一个复合索引a-b,那么a上的索引就是多余的，b上的不多余。
+(4):复合索引的键值顺序很重要。
+
+核心索引概率:
+单键索引: 使用单键索引，每个索引入口对应文档索引里的单个值。
+复合索引:  复合索引是每个入口由多个键值组成的单个索引。
+索引效率: 虽然索引对于查询性能非常重要，但每个新的索引都需要额外维护成本。无论何时，集合里添加新的文档，每个集合的索引就必须修改以包含新的文档。还有第二个要考虑的问题，即使所有的索引都建设得恰当，也可能无法加快查询。这会在索引和数据集没有加载到RAM的时候发生。设置的索引越多，就需要越多的RAM来维护这些索引。
+
+B-树：
+B-树有两大特点非常适合作为数据库索引。第一点，方便了各种查询，包括精确匹配，范围条件查询，排序，前缀匹配，索引查询。第二点，它在添加和删除键值之后都会保持平衡。
+
+索引类型：
+唯一索引:可以确保文档里的字段为唯一。
+> db.army.find()
+{ "_id" : ObjectId("6056d8bbdcba674125760fc7"), "name" : 1 }
+> db.army.createIndex({"heroId": 1}, {unique: true})  --创建唯一索引
+{
+        "createdCollectionAutomatically" : false,
+        "numIndexesBefore" : 1,
+        "numIndexesAfter" : 2,
+        "ok" : 1
+}
+> db.army.insert({"heroId":1})
+WriteResult({ "nInserted" : 1 })
+> db.army.insert({"heroId":1})
+WriteResult({
+        "nInserted" : 0,
+        "writeError" : {
+                "code" : 11000,
+                "errmsg" : "E11000 duplicate key error collection: test.army index: heroId_1 dup key: { heroId: 1.0 }"
+        }
+})
+> 
+
+如果在集合中需要唯一索引，最好在插入数据之前创建索引。提前创建索引，可以确保从开始就建立约束。当在包含数据的集合上创建唯一索引是，可能会出现失败，因为在集合中可能已经存在重复数据。
+> db.foundation.find()
+{ "_id" : 1, "fakeDiamod" : 322, "realdiamond" : 3 }
+{ "_id" : 2, "diamod" : 1 }
+{ "_id" : 3, "entityType" : 1, "gaissonHero" : [ { "uid" : 1, "name" : "关羽", "hp" : 3 }, { "uid" : 1, "name" : "关心", "hp" : 12 } ] }
+{ "_id" : 4, "entityType" : 2, "gaissonHero" : [ { "uid" : 1, "name" : "马超", "hp" : 3 }, { "uid" : 1, "name" : "马虎", "hp" : 12 } ], "food" : 4 }
+{ "_id" : 5, "entityType" : 2, "gaissonHero" : [ { "uid" : 1, "name" : "黄忠", "hp" : 3 }, { "uid" : 1, "name" : "黄色", "hp" : 12 } ], "food" : 4 }
+{ "_id" : ObjectId("6053dbf988ba9b13adfd8077"), "entityType" : 3, "rank" : 1 }
+> db.foundation.createIndex({entityType: 1}, {unique: true})
+{
+        "ok" : 0,
+        "errmsg" : "Index build failed: a9a468a6-2a5b-4034-a200-e138dcb624cc: Collection test.foundation ( ace9366d-1d08-4d25-a5bf-66758073c3da ) :: caused by :: E11000 duplicate key error collection: test.foundation index: entityType_1 dup key: { entityType: null }",
+        "code" : 11000,
+        "codeName" : "DuplicateKey",
+        "keyPattern" : {
+                "entityType" : 1
+        },
+        "keyValue" : {
+                "entityType" : null
+        }
+}
+
+稀疏索引:
+索引默认是密集型的。这意味着，对于索引集合中的每个文档，存在一个对应的入口，即使文档的索引键值缺失。
+在两种情况下，密集索引都不是期望的。第一种，当我们想要在集合里不是每个文档中都出现的字段上建立唯一索引时候。例如我们需要users里面的name唯一的时候，但是初始化的时候又没有定义这个值。这时候，第一个插入会成功，第二个会失败
+db.users.createIndex({"name": 1}, {unique: true, sparse: true})
+还有一种使用稀疏索引的情况：集合中大量的文档不包含所有键值时。例如但文档里面的某个字段有一半是null的时候，这样比较低效，原因有两个: 1,首先增加所有的大小；2其次会在添加或删除null user_id的文档时需要更新索引。
+> db.army.createIndex({"name": 1},{unique: true, sparse:true})
+{
+        "createdCollectionAutomatically" : true,
+        "numIndexesBefore" : 1,
+        "numIndexesAfter" : 2,
+        "ok" : 1
+}
+> db.army.find()
+> db.army.insert({"id": 1})
+WriteResult({ "nInserted" : 1 })
+> db.army.insert({"id": 1})
+WriteResult({ "nInserted" : 1 })
+> db.army.insert({"name": 1})
+WriteResult({ "nInserted" : 1 })
+> db.army.insert({"name": 1})
+WriteResult({
+        "nInserted" : 0,
+        "writeError" : {
+                "code" : 11000,
+                "errmsg" : "E11000 duplicate key error collection: test.army index: name_1 dup key: { name: 1.0 }"
+        }
+})
+
+多键索引:
+几个索引字段为数组的例子。这个可以通过多键索引实现，它允许在索引里使用多个入口来连接同一个文档。MongoDB通常采用多键索引，也有一些异常。比如，对于哈希索引。无论什么时候对数组建立索引，每个数组值都会作为文档的入口。只能使用多键索引对于MongoDB对于MongoDB schema设计重要。不过创建，更新或者删除多键索引要比单键索引昂贵。
+
+哈希索引:
+MongoDB也支持哈希索引，这里的入口首先通过哈希函数来确定。这意味着哈希值决定顺序，所以文档在索引里不会彼此靠肩
+db.users.createIndex({"name": "hashed"})
+因为索引值是最初参数的哈希值，所以这些索引也有一些限制:
+1. 等值查询相似，不支持范围查询
+2. 不支持多键哈希
+3. 浮点值在哈希之前转换整数，因此，4.2和4.3有相同的哈希索引。
+哈希索引上的入口是均匀分布的。换句话说，哈希函数可以创建均匀性。它对于分片集合非常有用，分片索引决定文档分配到哪个片上。如果分片索引基于增长的值，那么新创建的文档会集中到单个片中。这样是非常有害的，当集合接受大量的写请求时，会产生大量的负载压力，因为只有一台机器处理这些请求。
+
+> db.army.createIndex({name: "hashed"})
+{
+        "createdCollectionAutomatically" : true,
+        "numIndexesBefore" : 1,
+        "numIndexesAfter" : 2,
+        "ok" : 1
+}
+> db.army.insert({"name": 1})
+WriteResult({ "nInserted" : 1 })
+> db.army.insert({"name": 2})
+WriteResult({ "nInserted" : 1 })
+> db.army.insert({"name": 3})
+WriteResult({ "nInserted" : 1 })
+> db.army.find()
+{ "_id" : ObjectId("605cb11cb203db21e6d8431b"), "name" : 1 }
+{ "_id" : ObjectId("605cb11eb203db21e6d8431c"), "name" : 2 }
+{ "_id" : ObjectId("605cb122b203db21e6d8431d"), "name" : 3 }
+
+地理索引
+查询某个地点附件的文档，基于经纬度来存储每个文档。
+
+--8.2索引管理
+创建以及删除索引
+> db.army.createIndex({"test":1})
+{
+        "createdCollectionAutomatically" : false,
+        "numIndexesBefore" : 2,
+        "numIndexesAfter" : 3,
+        "ok" : 1
+}
+> db.army.createIndex({test:1})
+{
+        "numIndexesBefore" : 3,
+        "numIndexesAfter" : 3,
+        "note" : "all indexes already exist",
+        "ok" : 1
+}
+> db.army.dropIndex({"test":1})
+{ "nIndexesWas" : 3, "ok" : 1 
+
+构建索引:
+绝大部分时间，我们都想从部署到生成环境之前定义索引。这样允许随着数据的插入增量是构建索引。
+但是也有两种情况，我们可能会选择事后构建索引。
+1. 当我们还没有发布到生产环境时导入大量数据
+2.当我们必须优化新查询时候，在现有数据集上创建索引当我们添加或者修改功能时会发生这个时间。
+不管是为什么创建新索引，过程通常不愉快。对于大型数据集，构建索引需要几个小时，甚至几天。
+db.users.createIndex({open: 1, close: 1})
+索引的构建分为两步: 第一步，对构建索引的值进行排序。排序过的值插入B-树里的效率更高；第二步，排序后的值插入索引中的。
+
+长时间构建索引有两个可行的解决方案：
+1. 后台索引:  如果在生产环境下无法停止数据库访问，就可以指定在后台构建索引。虽然构建索引还要占用写锁，但是此过程允许其他用户读/写数据库。如果应用程序给予MongoDB的压力很大，后台索引构建就会影响性能，但是这些影响对于特定的环境时可以接受的
+> db.numbers.createIndex({name: 1}, {background: true})
+2. 离线索引: 后台构建索引可能还会对生产服务器造成无法接受的压力。如果这样，就需要离线构建索引了。这样通常离线复制一个新的服务器节点，然后在此服务器上创建索引，并且允许此服务器复制主服务器数据。一旦更新完毕，就可以吧此服务器作为主服务器，然后采用第二台离线服务器构建其索引的版本
+
+备份：
+不是所有的备份都支持索引，例如，你也许城市用mongdump，但是这些构建只会保存集合和索引。这意味着运行mongodump时，所有集合定义的索引只要备份过，都会重新创建恢复。所以，如果想备份索引，可能想单独备份MongoDb数据文件。
+碎片整理： 如果应用对于数据库执行大量的更新和删除操作，可能会产生许多索引碎片。索引碎片最大的问题是实际空间远远大于数据需要的空间。这时候，我们可以考虑重建索引。索引碎片会导致使用更多的内存空间。我们可以通过删除并运行reIndex命令重新索引来实现。
+> db.numbers.reIndex()
+{
+        "nIndexesWas" : 4,
+        "nIndexes" : 4,
+        "indexes" : [
+                {
+                        "v" : 2,
+                        "key" : {
+                                "_id" : 1
+                        },
+                        "name" : "_id_"
+                },
+                {
+                        "v" : 2,
+                        "key" : {
+                                "nums" : 1
+                        },
+                        "name" : "nums_1"
+                },
+                {
+                        "v" : 2,
+                        "key" : {
+                                "nums" : 1,
+                                "open" : 1
+                        },
+                        "name" : "nums_1_open_1"
+                },
+                {
+                        "v" : 2,
+                        "key" : {
+                                "name" : 1
+                        },
+                        "name" : "name_1",
+                        "background" : true
+                }
+        ],
+        "ok" : 1
+}
+重建索引要格外小心；此命令在重建期间会占用写入锁。
+
+-- 查询优化
+查询优化是指找出慢速想查询，发现问题并解决问题的过程。
+导致慢查询的原因各种各样: 槽糕的应用程序架构设计，不正确的数据模型，硬件配置不足等。
+1. 找出慢速查询
+2.使用PROFILER分析器
+PROFILER 分析器是MongoDB内置分析器，默认情况下禁用了这个工具，我们通过在MongoDB shell里输入以下命令
+use test
+db.setProfilingLevel(2) 
+首先，选择要监控的数据库，分析的范围通常是某个数据库。把分析等级设置为2，这是最详细的级别，它会高手分析器记录每个读写操作。
+db.setProfilingLevel(1, 20) 记录慢速操作耗时超时，要设置监控级别为1，传递毫秒数为第二个参数。
+db.setProfilingLevel(0) 要禁用分析器，可以设置为0.
+监控的结果保存在一个特殊的固定集合system.prifile里，它存储在执行setProfilingLevel命令的数据库中。
+> db.system.profile.find({millis:{"$gte": 150}}).pretty()  查询所有耗时超过150ms的操作。
+监控策略:
+A. 使用良好监控分析器的良好方式是使用粗略设置和向下工作模式启动它。首先确保没有超过100ms查询，然后继续到75ms查询，以此类推。 就是粗略估算下问题，然后再往下找定位问题。
+B. 当启用监控分析器后，我们想要监控所有的应用程序操作，这意味着测试所有应用程序的读取和写入操作。
+C.要彻底分析问题，这些读写操作应该在真实的条件下执行，当数据大小，查询负载，硬件与生产环境一样时，查询效果最好。
+
+--检查慢速查询
+使用并理解explain()
+> db.numbers.find({"_id": 1}).explain()
+> db.numbers.find({"_id": 1}).explain("executionStats") 使用"executionStats"参数时，explain命令会显示更多信息。
+> db.numbers.find({"_id": 1}).explain("executionStats")
+{
+        "queryPlanner" : {			-- 查询计划
+                "plannerVersion" : 1,			--查询计划版本
+                "namespace" : "test.numbers",		-- 要查询的集合
+                "indexFilterSet" : false,		--是否使用索引
+                "parsedQuery" : {			--查询条件，此处为x=1
+                        "_id" : {
+                                "$eq" : 1
+                        }
+                },
+                "winningPlan" : {			--最佳执行计划
+                        "stage" : "IDHACK"		--查询方式，常见的有COLLSCAN/全表扫描、IXSCAN/索引扫描、FETCH/根据索引去检索文档、SHARD_MERGE/合并分片结果、IDHACK/针对_id进行查询
+                },
+                "rejectedPlans" : [ ]
+        },
+        "executionStats" : {
+                "executionSuccess" : true,		--是否执行成功
+                "nReturned" : 0,			--返回的结果数
+                "executionTimeMillis" : 0,		--执行耗时
+                "totalKeysExamined" : 0,		--索引扫描次数
+                "totalDocsExamined" : 0,		--文档扫描次数
+                "executionStages" : {			--这个分类下描述执行的状态
+                        "stage" : "IDHACK",
+                        "nReturned" : 0,
+                        "executionTimeMillisEstimate" : 0,    --预估耗时
+                        "works" : 1,			--工作单元数，一个查询会分解成小的工作单元
+                        "advanced" : 0,
+                        "needTime" : 0,
+                        "needYield" : 0,
+                        "saveState" : 0,
+                        "restoreState" : 0,
+                        "isEOF" : 1,
+                        "keysExamined" : 0,
+                        "docsExamined" : 0
+                }
+        },
+        "serverInfo" : {     --当前数据库的服务器信息
+                "host" : "localhost.localdomain",
+                "port" : 27017,
+                "version" : "4.4.3",
+                "gitVersion" : "913d6b62acfbb344dde1b116f4161360acd8fd13"
+        },
+        "ok" : 1
+} 
+
+db.numbers.find({"nums": 232232}).explain("executionStats")
+{
+        "queryPlanner" : {
+                "plannerVersion" : 1,
+                "namespace" : "test.numbers",
+                "indexFilterSet" : false,
+                "parsedQuery" : {
+                        "nums" : {
+                                "$eq" : 232232
+                        }
+                },
+                "winningPlan" : {
+                        "stage" : "COLLSCAN",
+                        "filter" : {					--过滤条件
+                                "nums" : {
+                                        "$eq" : 232232
+                                }
+                        },
+                        "direction" : "forward"				--搜索方向
+                },
+                "rejectedPlans" : [ ]					--拒绝的执行计划
+        },
+        "executionStats" : {
+                "executionSuccess" : true,
+                "nReturned" : 1,
+                "executionTimeMillis" : 618,
+                "totalKeysExamined" : 0,
+                "totalDocsExamined" : 2000000,
+                "executionStages" : {
+                        "stage" : "COLLSCAN",
+                        "filter" : {
+                                "nums" : {
+                                        "$eq" : 232232
+                                }
+                        },
+                        "nReturned" : 1,
+                        "executionTimeMillisEstimate" : 9,
+                        "works" : 2000002,				
+                        "advanced" : 1,					--优先返回的结果数
+                        "needTime" : 2000000,
+                        "needYield" : 0,
+                        "saveState" : 2000,
+                        "restoreState" : 2000,
+                        "isEOF" : 1,
+                        "direction" : "forward",
+                        "docsExamined" : 2000000			--文档检查数目，与totalDocsExamined一致
+                }
+        },
+        "serverInfo" : {
+                "host" : "localhost.localdomain",
+                "port" : 27017,
+                "version" : "4.4.3",
+                "gitVersion" : "913d6b62acfbb344dde1b116f4161360acd8fd13"
+        },
+        "ok" : 1
+}
+
+MongoDB的查询优化器：
+对于给定的查询，查询优化器决定哪个索引的效率最高。要为查询选择最理性的索引，查询优化器使用了一系列相当简单的规则:
+(1)避免scanAndOrder,如果查询包含排序，则尝试使用索引排序。
+(2)使用有用的索引约束满足所有字段-- 尝试为查询选择器中的字段使用索引
+(3)如果查询包含范围或者排序，则选择最后一个key使用的索引来帮助处理范围和排序。
+
+
+> db.army.find()
+{ "_id" : ObjectId("6060848c2f881ec7b4d94131"), "name" : "zcw", "age" : 1111, "nums" : 22 }
+{ "_id" : ObjectId("6060848f2f881ec7b4d94132"), "name" : "zcw", "age" : 111, "nums" : 22 }
+{ "_id" : ObjectId("606084932f881ec7b4d94133"), "name" : "zcw", "age" : 11, "nums" : 222 }
+{ "_id" : ObjectId("606084962f881ec7b4d94134"), "name" : "zcw", "age" : 121, "nums" : 222 }
+> db.army.getIndexKeys()			-- 获取所有的索引集合
+[ { "_id" : 1 } ]
+> db.army.createIndex({name:1})
+{
+        "createdCollectionAutomatically" : false,
+        "numIndexesBefore" : 1,
+        "numIndexesAfter" : 2,
+        "ok" : 1
+}
+> db.army.createIndex({nums:1})
+{
+        "createdCollectionAutomatically" : false,
+        "numIndexesBefore" : 2,
+        "numIndexesAfter" : 3,
+        "ok" : 1
+}
+> db.army.getIndexKeys()
+[ { "_id" : 1 }, { "name" : 1 }, { "nums" : 1 } ]
+> db.army.find({"name":1, nums: {"$gt": 2}}).explain("executionStats")
+{
+        "queryPlanner" : {
+                "plannerVersion" : 1,
+                "namespace" : "test.army",
+                "indexFilterSet" : false,
+                "parsedQuery" : {
+                        "$and" : [
+                                {
+                                        "name" : {
+                                                "$eq" : 1
+                                        }
+                                },
+                                {
+                                        "nums" : {
+                                                "$gt" : 2
+                                        }
+                                }
+                        ]
+                },
+                "winningPlan" : {
+                        "stage" : "FETCH",
+                        "filter" : {
+                                "nums" : {
+                                        "$gt" : 2
+                                }
+                        },
+                        "inputStage" : {
+                                "stage" : "IXSCAN",
+                                "keyPattern" : {
+                                        "name" : 1
+                                },
+                                "indexName" : "name_1",
+                                "isMultiKey" : false,
+                                "multiKeyPaths" : {
+                                        "name" : [ ]
+                                },
+                                "isUnique" : false,
+                                "isSparse" : false,
+                                "isPartial" : false,
+                                "indexVersion" : 2,
+                                "direction" : "forward",
+                                "indexBounds" : {
+                                        "name" : [
+                                                "[1.0, 1.0]"
+                                        ]
+                                }
+                        }
+                },
+                "rejectedPlans" : [
+                        {
+                                "stage" : "FETCH",
+                                "filter" : {
+                                        "name" : {
+                                                "$eq" : 1
+                                        }
+                                },
+                                "inputStage" : {
+                                        "stage" : "IXSCAN",
+                                        "keyPattern" : {
+                                                "nums" : 1
+                                        },
+                                        "indexName" : "nums_1",
+                                        "isMultiKey" : false,
+                                        "multiKeyPaths" : {
+                                                "nums" : [ ]
+                                        },
+                                        "isUnique" : false,
+                                        "isSparse" : false,
+                                        "isPartial" : false,
+                                        "indexVersion" : 2,
+                                        "direction" : "forward",
+                                        "indexBounds" : {
+                                                "nums" : [
+                                                        "(2.0, inf.0]"
+                                                ]
+                                        }
+                                }
+                        }
+                ]
+        },
+        "executionStats" : {
+                "executionSuccess" : true,
+                "nReturned" : 0,
+                "executionTimeMillis" : 38,
+                "totalKeysExamined" : 0,
+                "totalDocsExamined" : 0,
+                "executionStages" : {
+                        "stage" : "FETCH",
+                        "filter" : {
+                                "nums" : {
+                                        "$gt" : 2
+                                }
+                        },
+                        "nReturned" : 0,
+                        "executionTimeMillisEstimate" : 0,
+                        "works" : 2,
+                        "advanced" : 0,
+                        "needTime" : 0,
+                        "needYield" : 0,
+                        "saveState" : 1,
+                        "restoreState" : 1,
+                        "isEOF" : 1,
+                        "docsExamined" : 0,
+                        "alreadyHasObj" : 0,
+                        "inputStage" : {
+                                "stage" : "IXSCAN",
+                                "nReturned" : 0,
+                                "executionTimeMillisEstimate" : 0,
+                                "works" : 1,
+                                "advanced" : 0,
+                                "needTime" : 0,
+                                "needYield" : 0,
+                                "saveState" : 1,
+                                "restoreState" : 1,
+                                "isEOF" : 1,
+                                "keyPattern" : {
+                                        "name" : 1
+                                },
+                                "indexName" : "name_1",
+                                "isMultiKey" : false,
+                                "multiKeyPaths" : {
+                                        "name" : [ ]
+                                },
+                                "isUnique" : false,
+                                "isSparse" : false,
+                                "isPartial" : false,
+                                "indexVersion" : 2,
+                                "direction" : "forward",
+                                "indexBounds" : {
+                                        "name" : [
+                                                "[1.0, 1.0]"
+                                        ]
+                                },
+                                "keysExamined" : 0,
+                                "seeks" : 1,
+                                "dupsTested" : 0,
+                                "dupsDropped" : 0
+                        }
+                }
+        },
+        "serverInfo" : {
+                "host" : "localhost.localdomain",
+                "port" : 27017,
+                "version" : "4.4.3",
+                "gitVersion" : "913d6b62acfbb344dde1b116f4161360acd8fd13"
+        },
+        "ok" : 1
+}
+--------------- 这时候创建复合索引的，扫描的表会大大减少，查询选择器使用的查询优化条件也会有所不同
+>> db.army.createIndex({name:1, nums:1})
+{
+        "createdCollectionAutomatically" : false,
+        "numIndexesBefore" : 3,
+        "numIndexesAfter" : 4,
+        "ok" : 1
+}
+> db.army.getIndexKeys()
+[
+        {
+                "_id" : 1
+        },
+        {
+                "name" : 1
+        },
+        {
+                "nums" : 1
+        },
+        {
+                "name" : 1,
+                "nums" : 1
+        }
+]
+> db.army.find({"name":1, nums: {"$gt": 2}}).explain("executionStats")
+{
+        "queryPlanner" : {
+                "plannerVersion" : 1,
+                "namespace" : "test.army",
+                "indexFilterSet" : false,
+                "parsedQuery" : {
+                        "$and" : [
+                                {
+                                        "name" : {
+                                                "$eq" : 1
+                                        }
+                                },
+                                {
+                                        "nums" : {
+                                                "$gt" : 2
+                                        }
+                                }
+                        ]
+                },
+                "winningPlan" : {
+                        "stage" : "FETCH",
+                        "filter" : {
+                                "nums" : {
+                                        "$gt" : 2
+                                }
+                        },
+                        "inputStage" : {
+                                "stage" : "IXSCAN",
+                                "keyPattern" : {
+                                        "name" : 1
+                                },
+                                "indexName" : "name_1",
+                                "isMultiKey" : false,
+                                "multiKeyPaths" : {
+                                        "name" : [ ]
+                                },
+                                "isUnique" : false,
+                                "isSparse" : false,
+                                "isPartial" : false,
+                                "indexVersion" : 2,
+                                "direction" : "forward",
+                                "indexBounds" : {
+                                        "name" : [
+                                                "[1.0, 1.0]"
+                                        ]
+                                }
+                        }
+                },
+                "rejectedPlans" : [
+                        {
+                                "stage" : "FETCH",
+                                "filter" : {
+                                        "name" : {
+                                                "$eq" : 1
+                                        }
+                                },
+                                "inputStage" : {
+                                        "stage" : "IXSCAN",
+                                        "keyPattern" : {
+                                                "nums" : 1
+                                        },
+                                        "indexName" : "nums_1",
+                                        "isMultiKey" : false,
+                                        "multiKeyPaths" : {
+                                                "nums" : [ ]
+                                        },
+                                        "isUnique" : false,
+                                        "isSparse" : false,
+                                        "isPartial" : false,
+                                        "indexVersion" : 2,
+                                        "direction" : "forward",
+                                        "indexBounds" : {
+                                                "nums" : [
+                                                        "(2.0, inf.0]"
+                                                ]
+                                        }
+                                }
+                        },
+                        {
+                                "stage" : "FETCH",
+                                "inputStage" : {
+                                        "stage" : "IXSCAN",
+                                        "keyPattern" : {
+                                                "name" : 1,
+                                                "nums" : 1
+                                        },
+                                        "indexName" : "name_1_nums_1",
+                                        "isMultiKey" : false,
+                                        "multiKeyPaths" : {
+                                                "name" : [ ],
+                                                "nums" : [ ]
+                                        },
+                                        "isUnique" : false,
+                                        "isSparse" : false,
+                                        "isPartial" : false,
+                                        "indexVersion" : 2,
+                                        "direction" : "forward",
+                                        "indexBounds" : {
+                                                "name" : [
+                                                        "[1.0, 1.0]"
+                                                ],
+                                                "nums" : [
+                                                        "(2.0, inf.0]"
+                                                ]
+                                        }
+                                }
+                        }
+                ]
+        },
+        "executionStats" : {
+                "executionSuccess" : true,
+                "nReturned" : 0,
+                "executionTimeMillis" : 0,
+                "totalKeysExamined" : 0,
+                "totalDocsExamined" : 0,
+                "executionStages" : {
+                        "stage" : "FETCH",
+                        "filter" : {
+                                "nums" : {
+                                        "$gt" : 2
+                                }
+                        },
+                        "nReturned" : 0,
+                        "executionTimeMillisEstimate" : 0,
+                        "works" : 2,
+                        "advanced" : 0,
+                        "needTime" : 0,
+                        "needYield" : 0,
+                        "saveState" : 0,
+                        "restoreState" : 0,
+                        "isEOF" : 1,
+                        "docsExamined" : 0,
+                        "alreadyHasObj" : 0,
+                        "inputStage" : {
+                                "stage" : "IXSCAN",
+                                "nReturned" : 0,
+                                "executionTimeMillisEstimate" : 0,
+                                "works" : 1,
+                                "advanced" : 0,
+                                "needTime" : 0,
+                                "needYield" : 0,
+                                "saveState" : 0,
+                                "restoreState" : 0,
+                                "isEOF" : 1,
+                                "keyPattern" : {
+                                        "name" : 1
+                                },
+                                "indexName" : "name_1",
+                                "isMultiKey" : false,
+                                "multiKeyPaths" : {
+                                        "name" : [ ]
+                                },
+                                "isUnique" : false,
+                                "isSparse" : false,
+                                "isPartial" : false,
+                                "indexVersion" : 2,
+                                "direction" : "forward",
+                                "indexBounds" : {
+                                        "name" : [
+                                                "[1.0, 1.0]"
+                                        ]
+                                },
+                                "keysExamined" : 0,
+                                "seeks" : 1,
+                                "dupsTested" : 0,
+                                "dupsDropped" : 0
+                        }
+                }
+        },
+        "serverInfo" : {
+                "host" : "localhost.localdomain",
+                "port" : 27017,
+                "version" : "4.4.3",
+                "gitVersion" : "913d6b62acfbb344dde1b116f4161360acd8fd13"
+        },
+        "ok" : 1
+}
+
+-！！！！ hint强制查询优化器来使用特定的索引
+> db.army.find({name:1, nums:{"$gte":2}}).hint({nums:1}).explain()
+
+查询计划缓存：
+剩下的就是要理解查询优化器如何缓存和过期查询计划。查询模式记录了每个键的匹配类型。当一个新的查询匹配这个模式时，就会使用对应的索引。这个计划不会永久存在，优化器会在下列事件发生后悔自动过期计划。
+1. 集合写入了100次
+2. 集合新建或者删除了索引
+3. 使用查询计划的查询做了比期望更多的工作。这里，衡量“更多的工作”用的是nscaneed的值超过了缓存的nscanned的值至少是10。]
+
+
+---<第九章>文本搜索
+MongoDB的文本搜索功能:
+1. 基于词根分析的自动化实时索引
+2.根据字段名可选分配权重
+3.多语言支持
+4.分词
+5.精确词汇匹配
+6.根据给定短语或单词排序某些结果的能力。
+这些功能在为价格定义索引的时候可以用，可以让我们使用文本搜索功能而不需要吧数据库全部拷贝到整个搜索引擎中。这个方法也避免了专业搜索引擎的额外管理开销。
+MongoDB提供的支持细节（非常简单）：
+1. 首先，定义文本搜索需要的索引。
+2.然后，再基本查询和聚合框架里使用文本搜索。
+
+--定义文本搜索索引:
+> db.army.createIndex({title:"text"},{weight: {title:10}})
+{
+        "ok" : 0,
+        "errmsg" : "Error in specification { key: { title: \"text\" }, name: \"title_text\", weight: { title: 10.0 } } :: caused by :: The field 'weight' is not valid for an index specification. Specification: { key: { title: \"text\" }, name: \"title_text\", weight: { title: 10.0 } }",
+        "code" : 197,
+        "codeName" : "InvalidIndexSpecificationOption"
+}
+> db.army.createIndex({title:"text"},{weights: {title:10}})
+{
+        "createdCollectionAutomatically" : true,
+        "numIndexesBefore" : 1,
+        "numIndexesAfter" : 2,
+        "ok" : 1
+}
+> db.army.getIndexKeys()
+[ { "_id" : 1 }, { "_fts" : "text", "_ftsx" : 1 } ]
+索引字段后制定text, 而不是1或者-1.可以为文本索引指定任意多个字段，而且所有的字段都会想单个字段一样被搜索。每个集合只有一个文本搜索。但是它可以为任意多个字段建立索引。
+
+db.armys.stats)() // 展示集合的书狙
+{
+        "ns" : "test.army",
+        "size" : 0, / -- 集合的大小
+        "count" : 0,
+        "storageSize" : 4096,
+        "freeStorageSize" : 0,
+        "capped" : false,
+        "nindexes" : 2,
+        "indexBuilds" : [ ],
+        "totalIndexSize" : 8192,
+        "totalSize" : 12288,
+        "indexSizes" : {		--索引的大小
+                "_id_" : 4096,
+                "title_text" : 4096    -- 文本索引的大小
+        },
+        "scaleFactor" : 1,
+        "ok" : 1
+}
+索引的大小比集合的大小，通常正常。索引必须包含集合文档中的每个唯一的词根单词。而且还有指向被建立索引的文档。
+另外一个需要注意的问题是索引的名字，MongoDB命令空间的最大长度时123字节。如果索引的文本字段比较多，就很有可能超过123个字节的限制。
+> db.army.createIndex({"$**":'text'},{weights: {title: 10}})     -- 文本搜索索引页有个专门的通配字段名称:"$**"。 这个名字表示要匹配任意字段中包含的字符串。因此，可以避免123个字节的限制。
+{
+        "createdCollectionAutomatically" : true,
+        "numIndexesBefore" : 1,
+        "numIndexesAfter" : 2,
+        "ok" : 1
+}
+> db.army.getIndexKeys()
+[ { "_id" : 1 }, { "_fts" : "text", "_ftsx" : 1 } ]
+
+--文本搜索
+> db.books.find()
+{ "_id" : ObjectId("606ae2ba8c82d2c8d767b667"), "author" : "zcw", "name" : "create" }
+{ "_id" : ObjectId("606ae2bc8c82d2c8d767b668"), "author" : "zcw", "name" : "creates" }
+{ "_id" : ObjectId("606ae2bf8c82d2c8d767b669"), "author" : "zcw", "name" : "created" }
+{ "_id" : ObjectId("606ae2c58c82d2c8d767b66a"), "author" : "zcw", "name" : "created by aaa" }
+{ "_id" : ObjectId("606ae2ca8c82d2c8d767b66b"), "author" : "zcw", "name" : "update by aaa" }
+{ "_id" : ObjectId("606ae2d08c82d2c8d767b66c"), "author" : "zcw", "name" : "updated" }
+{ "_id" : ObjectId("606ae3158c82d2c8d767b66d"), "author" : "zcw", "name" : "create by MongoDb" }
+{ "_id" : ObjectId("606ae31f8c82d2c8d767b66e"), "author" : "zcw", "name" : "create by MongoDbs" }
+{ "_id" : ObjectId("606ae3228c82d2c8d767b66f"), "author" : "zcw", "name" : "create by MongoDbs2" }
+> db.books.find({$text: {$search: "create in MongoDb"}})		
+$text定义查询为文本搜索，$search参数定义搜索使用的字符串
+--文本查询过程
+搜索的字符串被分割为多个单词。分词被删除，剩余的单词提取词根，然后MongoDB使用文本搜索执行搜索。
+1. create in MOngoDb 被分解为 'create' 'in' 'MongoDB'
+2. 删除分词 'in'
+3. 使用索引查询包含词根'create' or 'MongoDB'的所有文档
+{ "_id" : ObjectId("606ae2bf8c82d2c8d767b669"), "author" : "zcw", "name" : "created" }
+{ "_id" : ObjectId("606ae2bc8c82d2c8d767b668"), "author" : "zcw", "name" : "creates" }
+{ "_id" : ObjectId("606ae2ba8c82d2c8d767b667"), "author" : "zcw", "name" : "create" }
+{ "_id" : ObjectId("606ae3228c82d2c8d767b66f"), "author" : "zcw", "name" : "create by MongoDbs2" }
+{ "_id" : ObjectId("606ae31f8c82d2c8d767b66e"), "author" : "zcw", "name" : "create by MongoDbs" }
+{ "_id" : ObjectId("606ae3158c82d2c8d767b66d"), "author" : "zcw", "name" : "create by MongoDb" }
+{ "_id" : ObjectId("606ae2c58c82d2c8d767b66a"), "author" : "zcw", "name" : "created by aaa" }
+> db.books.find({$text: {$search: "creates"}})
+-- 文本查询的过程
+creates单词的词根是create
+MongoDB使用索引快速查询包含词根actions的全部文档
+{ "_id" : ObjectId("606ae2bf8c82d2c8d767b669"), "author" : "zcw", "name" : "created" }
+{ "_id" : ObjectId("606ae2bc8c82d2c8d767b668"), "author" : "zcw", "name" : "creates" }
+{ "_id" : ObjectId("606ae2ba8c82d2c8d767b667"), "author" : "zcw", "name" : "create" }
+{ "_id" : ObjectId("606ae3228c82d2c8d767b66f"), "author" : "zcw", "name" : "create by MongoDbs2" }
+{ "_id" : ObjectId("606ae31f8c82d2c8d767b66e"), "author" : "zcw", "name" : "create by MongoDbs" }
+{ "_id" : ObjectId("606ae3158c82d2c8d767b66d"), "author" : "zcw", "name" : "create by MongoDb" }
+{ "_id" : ObjectId("606ae2c58c82d2c8d767b66a"), "author" : "zcw", "name" : "created by aaa" } 
+-- 使用双引号包含搜索单词"MongoDB"，它的意思是单词必须包括在结果文档里
+> db.books.find({$text: {$search: 'create in "MongoDB"'}})
+{ "_id" : ObjectId("606ae3228c82d2c8d767b66f"), "author" : "zcw", "name" : "create by MongoDbs2" }
+{ "_id" : ObjectId("606ae31f8c82d2c8d767b66e"), "author" : "zcw", "name" : "create by MongoDbs" }
+{ "_id" : ObjectId("606ae3158c82d2c8d767b66d"), "author" : "zcw", "name" : "create by MongoDb" }
+-- 使用双引号，也可以精确匹配短语，
+> db.books.find({$text: {$search: '"create by"'}})
+{ "_id" : ObjectId("606ae3228c82d2c8d767b66f"), "author" : "zcw", "name" : "create by MongoDbs2" }
+{ "_id" : ObjectId("606ae31f8c82d2c8d767b66e"), "author" : "zcw", "name" : "create by MongoDbs" }
+{ "_id" : ObjectId("606ae3158c82d2c8d767b66d"), "author" : "zcw", "name" : "create by MongoDb" }
+--！！！！注意精确匹配不会区分大小写进行比较，但它会删除分词，但是不会对分词分析词根
+此处"created by" 会分析称为"created"但是不会对分析成词根"create"
+> db.books.find({$text: {$search: '"created by"'}})
+{ "_id" : ObjectId("606ae2c58c82d2c8d767b66a"), "author" : "zcw", "name" : "created by aaa" }
+要使用单词排序文档的，可以在该单词前面加上"-"号即可。
+> db.books.find({$text: {$search: "create "}})
+{ "_id" : ObjectId("606ae2bf8c82d2c8d767b669"), "author" : "zcw", "name" : "created" }
+{ "_id" : ObjectId("606ae2bc8c82d2c8d767b668"), "author" : "zcw", "name" : "creates" }
+{ "_id" : ObjectId("606ae2ba8c82d2c8d767b667"), "author" : "zcw", "name" : "create" }
+{ "_id" : ObjectId("606ae3228c82d2c8d767b66f"), "author" : "zcw", "name" : "create by MongoDbs2" }
+{ "_id" : ObjectId("606ae31f8c82d2c8d767b66e"), "author" : "zcw", "name" : "create by MongoDbs" }
+{ "_id" : ObjectId("606ae3158c82d2c8d767b66d"), "author" : "zcw", "name" : "create by MongoDb" }
+{ "_id" : ObjectId("606ae2c58c82d2c8d767b66a"), "author" : "zcw", "name" : "created by aaa" }
+> db.books.find({$text: {$search: "create -MongoDb"}})
+{ "_id" : ObjectId("606ae2bf8c82d2c8d767b669"), "author" : "zcw", "name" : "created" }
+{ "_id" : ObjectId("606ae2bc8c82d2c8d767b668"), "author" : "zcw", "name" : "creates" }
+{ "_id" : ObjectId("606ae2ba8c82d2c8d767b667"), "author" : "zcw", "name" : "create" }
+{ "_id" : ObjectId("606ae3228c82d2c8d767b66f"), "author" : "zcw", "name" : "create by MongoDbs2" }
+{ "_id" : ObjectId("606ae2c58c82d2c8d767b66a"), "author" : "zcw", "name" : "created by aaa" }
+文本搜索也可以跟其他搜索一样的查询，但是组合文本搜索条件有一些限制
+1. 不允许多键组合索引
+2. 不允许地理位置组合索引
+3. 如果查询表达式包含$text,无法使用hint
+4. 排序操作无法从文本索引获取排序顺序
+> db.books.find()
+{ "_id" : ObjectId("606ae2ba8c82d2c8d767b667"), "author" : "zcw", "name" : "create" }
+{ "_id" : ObjectId("606ae2bc8c82d2c8d767b668"), "author" : "zcw", "name" : "creates" }
+{ "_id" : ObjectId("606ae2bf8c82d2c8d767b669"), "author" : "zcw", "name" : "created" }
+{ "_id" : ObjectId("606ae2c58c82d2c8d767b66a"), "author" : "zcw", "name" : "created by aaa" }
+{ "_id" : ObjectId("606ae2ca8c82d2c8d767b66b"), "author" : "zcw", "name" : "update by aaa" }
+{ "_id" : ObjectId("606ae2d08c82d2c8d767b66c"), "author" : "zcw", "name" : "updated" }
+{ "_id" : ObjectId("606ae3158c82d2c8d767b66d"), "author" : "zcw", "name" : "create by MongoDb" }
+{ "_id" : ObjectId("606ae31f8c82d2c8d767b66e"), "author" : "zcw", "name" : "create by MongoDbs" }
+{ "_id" : ObjectId("606ae3228c82d2c8d767b66f"), "author" : "zcw", "name" : "create by MongoDbs2" }
+{ "_id" : ObjectId("606ae4c08c82d2c8d767b670"), "name" : "MonogDb" }
+{ "_id" : ObjectId("606aead78c82d2c8d767b671"), "author" : "xx", "name" : "created by " }
+> db.books.find({$text:{$search: "create"}, "author": "xx"})
+{ "_id" : ObjectId("606aead78c82d2c8d767b671"), "author" : "xx", "name" : "created by " }
+> db.books.find({$text:{$search: "create"}})
+{ "_id" : ObjectId("606aead78c82d2c8d767b671"), "author" : "xx", "name" : "created by " }
+{ "_id" : ObjectId("606ae2bf8c82d2c8d767b669"), "author" : "zcw", "name" : "created" }
+{ "_id" : ObjectId("606ae2bc8c82d2c8d767b668"), "author" : "zcw", "name" : "creates" }
+{ "_id" : ObjectId("606ae2ba8c82d2c8d767b667"), "author" : "zcw", "name" : "create" }
+{ "_id" : ObjectId("606ae3228c82d2c8d767b66f"), "author" : "zcw", "name" : "create by MongoDbs2" }
+{ "_id" : ObjectId("606ae31f8c82d2c8d767b66e"), "author" : "zcw", "name" : "create by MongoDbs" }
+{ "_id" : ObjectId("606ae3158c82d2c8d767b66d"), "author" : "zcw", "name" : "create by MongoDb" }
+{ "_id" : ObjectId("606ae2c58c82d2c8d767b66a"), "author" : "zcw", "name" : "created by aaa" }
+文本搜索分数:
+> db.boosk.createIndex({"name": "text", "author": "text"}, {weights: {"name":10}})
+{
+        "createdCollectionAutomatically" : true,
+        "numIndexesBefore" : 1,
+        "numIndexesAfter" : 2,
+        "ok" : 1
+}
+文本搜索分数提供一个数组，表示文档的相关性，这个数值依据关键字在文档中出现的次数而定，评分也使用了创建索引是分配给不同字段的权重. 要显示分数可以投影里面使用{score: {$meta: score}},score可以随意命名。
+> db.boosk.find()"
+{ "_id" : ObjectId("606aee9d8c82d2c8d767b672"), "author" : "zcw", "name" : "create " }
+{ "_id" : ObjectId("606aeea18c82d2c8d767b673"), "author" : "zcw", "name" : "created " }
+{ "_id" : ObjectId("606aeea38c82d2c8d767b674"), "author" : "zcw", "name" : "creates " }
+{ "_id" : ObjectId("606aeea98c82d2c8d767b675"), "author" : "zcw1", "name" : "creates " }
+{ "_id" : ObjectId("606aeead8c82d2c8d767b676"), "author" : "zcw1", "name" : "update" }
+{ "_id" : ObjectId("606aeeae8c82d2c8d767b677"), "author" : "zcw1", "name" : "updates" }
+{ "_id" : ObjectId("606aeeb38c82d2c8d767b678"), "author" : "zcw2", "name" : "updated" }
+{ "_id" : ObjectId("606aeebc8c82d2c8d767b679"), "author" : "zcw2" }
+> db.boosk.find({$text: {$search: "zcw"}}, {score: {$meta: "textScore"}})
+{ "_id" : ObjectId("606aee9d8c82d2c8d767b672"), "author" : "zcw", "name" : "create ", "score" : 1.1 }
+{ "_id" : ObjectId("606aeea18c82d2c8d767b673"), "author" : "zcw", "name" : "created ", "score" : 1.1 }
+{ "_id" : ObjectId("606aeea38c82d2c8d767b674"), "author" : "zcw", "name" : "creates ", "score" : 1.1 }
+> db.boosk.find({$text: {$search: "zcw2"}}, {score: {$meta: "textScore"}})
+{ "_id" : ObjectId("606aeeb38c82d2c8d767b678"), "author" : "zcw2", "name" : "updated", "score" : 1.1 }
+{ "_id" : ObjectId("606aeebc8c82d2c8d767b679"), "author" : "zcw2", "score" : 1.1 }
+-- 根据相关性对结果进行排序，其实现方式与上一个例子的一样。事实上，要根据文本搜索分数排序。就必须在find的投影规定里包含$meat函数，但是投影不一定要指定你需要显示的字段，也会给你显示匹配文档里面的所有字段。
+> db.boosk.find({$text: {$search : "zcw"}}, {score: {$meta: "textScore"}}).sort({score: {$meta: "textScore"}})
+{ "_id" : ObjectId("606aee9d8c82d2c8d767b672"), "author" : "zcw", "name" : "create ", "score" : 1.1 }
+{ "_id" : ObjectId("606aeea18c82d2c8d767b673"), "author" : "zcw", "name" : "created ", "score" : 1.1 }
+{ "_id" : ObjectId("606aeea38c82d2c8d767b674"), "author" : "zcw", "name" : "creates ", "score" : 1.1 }
+
+--- 聚合框架文本搜索
+> db.boosk.aggregate([
+... {$match: {$text: {$search: "zcw"}}},
+... {$project: {name:1, author:1, score:{$meta: "textScore"}}},
+... {$sort: {score:1}},])
+{ "_id" : ObjectId("606aee9d8c82d2c8d767b672"), "author" : "zcw", "name" : "create ", "score" : 1.1 }
+{ "_id" : ObjectId("606aeea18c82d2c8d767b673"), "author" : "zcw", "name" : "created ", "score" : 1.1 }
+{ "_id" : ObjectId("606aeea38c82d2c8d767b674"), "author" : "zcw", "name" : "creates ", "score" : 1.1 }
+聚合框架使用$text搜索，有一些限制:
+1. 使用$text函数的$match操作符必须是管道里的第一个操作，而且必须跟着他的$meta: "textScore"操作符
+2.$text函数只能在管道里 出现一次
+3.$text函数不能与$or或者$not一起使用
+
+--文本搜索语言
+MongoDB文本搜索的强大功能的依赖于词根处理机制。搜索action与搜索actions结果一样，因为它们有相同的词根。但是词根的处理语言相关。
+MongoDB无法识别负数或者其他没有词根处理的非英语语言，除非我们告诉MongoDB使用来哪种语言
+有三个途径可以告诉我们MOngoDB使用了的河何种语言：1
+1. 索引中--可以为集合指定默认语言
+> db.books.createIndex({"text": "text"}, {default_language :"french"})
+{
+        "createdCollectionAutomatically" : true,
+        "numIndexesBefore" : 1,
+        "numIndexesAfter" : 2,
+        "ok" : 1
+}
+
+> db.books.getIndexes()
+[
+        {
+                "v" : 2,
+                "key" : {
+                        "_id" : 1
+                },
+                "name" : "_id_"
+        },
+        {
+                "v" : 2,
+                "key" : {
+                        "_fts" : "text",
+                        "_ftsx" : 1
+                },
+                "name" : "text_text",
+                "default_language" : "french",
+                "weights" : {
+                        "text" : 1
+                },
+                "language_override" : "language",  、 -- 可以查看到默认索引文件语言是发育
+                "textIndexVersion" : 3
+        }
+]
+> 
+2. 插入文档时，我们可以重写某个文档或字段默认语言，告诉MongoDB和索引指定默认语言不同
+> db.books.insert({"text": "hi", language: "french"})
+3.当find()或aggregate()执行文本搜索时，可以告诉MOngoDB搜索使用的语言。
+> db.books.find({$text: {$search:"hi", $language: "french"}})
+
+--《第十章》 WiredTiger与可拔插存储
+应用程序的接口(API)是一组相对严格的构建软件应用使用的例程，协议和工具。
+存储引擎是数据库和硬件直接的借口。存储引擎不会改变shell或驱动里执行的查询，它也不会再集群级别干扰MongoDB.但是存储引擎影响如何从磁盘写入，删除和读取数据，还有存储数据使用的数据结构。
+可拔插存储引擎API允许第三方为MongoDB开发存储引擎。
+MongoDB仍然在使用MMAPv1存储引擎作为默认引擎，但是存储引擎有一个缺点，随着数据的增长它会快速消耗大量的磁盘空间，每次预分配2GB的增长空间。
+
+-- WiredTiger
+WiredTiger是一款高性能，可升缩的，开源的数据存储引擎。在使用WiredTiger之前要确保系统是64位系统。
+MongoDB配置文件的中，可以设置wiredTiger使用何种压缩器压缩集合数据，有三种数据:none,snappy,zlib.默认是snappy
+Zlib和snappy都是压缩算法。前者是DEFLATE压缩算法的抽象，它是LZ77算法的一个变种，而LZ77使用霍夫曼编码。Snappy由Google开发，是个更中高级的解决方案。
+无压缩模式WiredTiger比MMAPv1引擎的MongoDB少用15%的磁盘（测试结果），如果加入压缩（snappy等）会更少一点。
+
+--WiredTiger和MMAPv1的对比:
+从本章的测试结果可以得出结论，WiredTiger可以从的磁盘使用中获取更多的收益。对于小规模应用，非常关注资源的使用，这是决定性因素，而且我们应该使用压缩版本的WiredTiger。Zlib版本可以获得最好的性能和开销比率。对于不关注存储开销的应用系统，无压缩模式的WiredTiger存储引擎配置是最佳的选择。如果需要压缩，可以使用snappy压缩算法，它会比zlib配置获得稍微好点的速度。
+
+---------------<第11章: 复制>
+复制是绝大多数数据库管理系统的中心服务，因为一个不可避免的事实是发生故障。
+复制是跨多个MongoDB服务器（节点）分布和维护数据的方法。MongoDB可以吧数据从一个节点复制到其他节点并在修改时进行同步。这种类型的复制通过一个叫可复制的机制提供。集群中的节点配置为自动同步数据，并且在服务器出错时自动灾备。
+当然，理解复制的缺点也是非常重要。更重要的是回滚机制。在可复制集群里，数据并非真正地被提交，直到它被写入大多数集群的节点中，这指的是50%上的服务器。
+重点注意的是，虽然可复制集群是冗余的，但是它无法取代备份机制。备份是过去某个时间点上数据库数据的快照，可复制集群通常是最新的。有些时候数据集太大，可能导致备份不太符合实际。
+复制首先是为冗余设计的。它可以确保从节点与主节点的数据同步。这些复制节点可以和主节点位于一个数据中心或者为了安全可以分布于其他数据中心。复制是异步的，任何网络延迟和分区都不影响主节点的性能。作为另外一个种形式的冗余，复制节点也可以延迟某个固定的时间后执行。这防止为了用户无意间删除集合或者应用程序与数据库冲突的情况。 另外一种情况的使用情况是备份。最后，复制可以允许我们在从节点上平衡读/写压力。
+可复制集群在以下情况无能为力：
+1. 现有硬件无法处理工作负荷
+2.写入和读取的比例超过50%。
+3.应用程序需要一致性读取。
+
+-- 可复制集
+《安装》:
+可复制集推荐使用的最小配置包含三个节点，因为在可复制集里如果只有两个节点，那么一旦主节点垮掉，就无法进行多数投票表决。在三个成员的可复制集里可以包含三个存储数据的节点服务器，也可以是两个数据存储服务器加上一个裁判服务器。主节点是集群里唯一接受写入操作的服务器。可复制集群成员通过一个叫做“选举”的过程来投票选出新成员。如果主节点不可用，选举机制可以在不需要人为参与的情况下选择新的主节点，允许正常的操作继续进行。不行的是，如果可复制集中的大多数节点无法访问或者不可用，集群就无法接受写入并且所有成员都会变成只读。如果在网络分区中的节点数据相同，就可以考虑加入一个裁判节点。此时，裁判会维护公平，保证集合正常选择出新的主节点
+
+1. 创建每个节点的数据目录文件夹开始
+[root@localhost ~]# mkdir ~/node1
+[root@localhost ~]# mkdir ~/node2
+[root@localhost ~]# mkdir ~/arbiter
+2.启动每个mongod实例
+mongod --replSet myapp --dbpath ~/node1 --port 40000
+mongod --replSet myapp --dbpath ~/node2 --port 40001
+mongod --replSet myapp --dbpath ~/arbiter --port 40002
+我们要启动的mongod实例属于myapp集群，并且在不同的端口上启动。
+3. 启动主节点的
+mongod --port 40000
+然后运行rs.initiate()
+-- 添加两个服务器节点
+rs.add("localhost:40001")
+rs.add("localhost:40002", {arbiterOnly:true})
+rs.addArb("localhost:40002") -- 除了上面，另外一种添加裁判节点的方法
+db.isMaster() --  查看可复制集群的简要信息
+{
+        "topologyVersion" : {
+                "processId" : ObjectId("607abf0af069a57de998b39c"),
+                "counter" : NumberLong(8)
+        },
+        "hosts" : [
+                "localhost:40000",
+                "localhost:40001"
+        ],
+        "arbiters" : [
+                "localhost:40002"
+        ],
+        "setName" : "myapp",
+        "setVersion" : 3,
+        "ismaster" : true,
+        "secondary" : false,
+        "primary" : "localhost:40000",
+        "me" : "localhost:40000",
+        "electionId" : ObjectId("7fffffff0000000000000001"),
+        "lastWrite" : {
+                "opTime" : {
+                        "ts" : Timestamp(1618657609, 1),
+                        "t" : NumberLong(1)
+                },
+                "lastWriteDate" : ISODate("2021-04-17T11:06:49Z"),
+                "majorityOpTime" : {
+                        "ts" : Timestamp(1618657609, 1),
+                        "t" : NumberLong(1)
+                },
+                "majorityWriteDate" : ISODate("2021-04-17T11:06:49Z")
+        },
+        "maxBsonObjectSize" : 16777216,
+        "maxMessageSizeBytes" : 48000000,
+        "maxWriteBatchSize" : 100000,
+        "localTime" : ISODate("2021-04-17T11:06:59.391Z"),
+        "logicalSessionTimeoutMinutes" : 30,
+        "connectionId" : 1,
+        "minWireVersion" : 0,
+        "maxWireVersion" : 9,
+        "readOnly" : false,
+        "ok" : 1,
+        "$clusterTime" : {
+                "clusterTime" : Timestamp(1618657609, 1),
+                "signature" : {
+                        "hash" : BinData(0,"AAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+                        "keyId" : NumberLong(0)
+                }
+        },
+        "operationTime" : Timestamp(1618657609, 1)
+}
+rs.status() -- 查看集群的更详细信息
+1.查看可复制集群是否的正常工作
+mongo --port 40000 到主节点插入数据
+show dbs
+db.createCollections("hi")
+db.hi.insertone({"hello"}
+
+mongo --port 40001
+rs.secondaryOk() --~！！！！！ 注意，默认情况下，MOngoDB会阻止对于从服务器的查询，因为数据可能比主节点慢。所以必须通过在从节点的shell运行rs.secondaryOk()命令来允许读取操作
+2. 测试是不是能主节点挂掉，能不能正常切换到从节点上
+use admin
+db.shutdownServer()
+再次查看rs.status（） 会发现从服务器变成了                        "stateStr" : "PRIMARY", 变成了主服务器
+
+--可复制集群工作原理:
+可复制集群的两个基本的机制: oplog和heartbeat。oplog允许复制数据，heartbeat监控并促发灾备。
+MongoDB的复制机制依赖oplog。oplog是个固定集合，它存在与每个复制节点的local数据库里，而且记录了所有数据变化。每次客户端写入主节点的数据，包含足够重生信息的项目就会添加到主节点的oplog中。一旦写入的数据被复制到某个从节点，从节点的oplog也会存储这个写入请求的记录。每个oplog项目通过BSON的时间戳来区分，并且所有的从节点的使用时间戳来跟踪它们应用的最新项目。
+--local数据库中的数据在本地节点被认为是唯一的，而且不能重复。
+myapp:PRIMARY> use local
+switched to db local
+myapp:PRIMARY> show collections
+oplog.rs				-- 这就是存储oplog的地方
+replset.election
+replset.initialSyncId
+replset.minvalid			-- 包含可复制集群成员最初的同步信息
+replset.oplogTruncateAfterPoint
+startup_log
+system.replset			-- 存储了可复制集的配置文档。
+system.rollback.id
+-- 查询一条插入操作
+myapp:PRIMARY> db.oplog.rs.findOne({"op": "i"})
+{
+        "op" : "i",					-- op字段指定的操作代码。它可以告诉从节点oplog项目表示的操作。
+        "ns" : "test.hi",					-- 数据库和集合
+        "ui" : UUID("144ff579-f38c-4ec8-be04-b48dc1082ef4"),
+        "o" : {					-- 表示查询操作包含了一个查询文档的副本。
+                "_id" : ObjectId("607ac266ea866542e33fdeb6"),
+                "hello" : "cheer"
+        },
+        "ts" : Timestamp(1618657894, 1),			-- 项目的BSON时间戳，包含2个部分：第一个部分表示从纪元开始的描述，第二部分表示计数器值。
+        "t" : NumberLong(1),
+        "wall" : ISODate("2021-04-17T11:11:34.813Z"),
+        "v" : NumberLong(2)
+}
+当我们查看oplog项目是，可能会注意到影响多个文档的操作被单独记录日志。对于多个更新或者多个删除，每个受影响的文档都会单独创建oplog文档。
+myapp:PRIMARY> db.hi.find()
+{ "_id" : ObjectId("607ac266ea866542e33fdeb6"), "hello" : "jilao", "nohello" : "meinv" }
+{ "_id" : ObjectId("607ad49df644671641e32f67"), "hello" : "cheer1", "nohello" : "meinv" }
+{ "_id" : ObjectId("607ad49ff644671641e32f68"), "hello" : "cheer2", "nohello" : "meinv" }
+myapp:PRIMARY> show collections
+hi
+myapp:PRIMARY> db.hi.drop()
+true
+myapp:PRIMARY> use locak
+switched to db locak
+myapp:PRIMARY> use local
+switched to db local
+myapp:PRIMARY> db.oplog.rs.find({"op": "d"}).pretty()
+{
+        "op" : "d",
+        "ns" : "config.system.sessions",
+        "ui" : UUID("006f00fe-9b3e-4866-b446-b460956faef8"),
+        "o" : {
+                "_id" : {
+                        "id" : UUID("52536eae-eee1-43a1-b083-9081015c8212"),
+                        "uid" : BinData(0,"47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=")
+                }
+        },
+        "ts" : Timestamp(1618660085, 1),
+        "t" : NumberLong(2),
+        "wall" : ISODate("2021-04-17T11:48:05.087Z"),
+        "v" : NumberLong(2)
+}
+{
+        "op" : "d",
+        "ns" : "config.system.sessions",
+        "ui" : UUID("006f00fe-9b3e-4866-b446-b460956faef8"),
+        "o" : {
+                "_id" : {
+                        "id" : UUID("f0f0aedc-dc22-4a66-8337-5b5ed0f17a7b"),
+                        "uid" : BinData(0,"47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=")
+                }
+        },
+        "ts" : Timestamp(1618660145, 1),
+        "t" : NumberLong(2),
+        "wall" : ISODate("2021-04-17T11:49:05.089Z"),
+        "v" : NumberLong(2)
+}
+理解复制机制的最后一点是，从节点跟踪自己的oplog的步骤。 一卡死，写操作会被记录并添加到主节点的oplog里。同时，所有的从节点都会复制主节点的oplog.当某个从节点装备更新自己的数据时，它会做三件事。首先，它会查看自己oplog里最新记录的时间戳，然后，它会查询主节点的oplog，查询所有时间戳大于自己当前时间戳的oplog记录。最后它写入数据，并添加每个操作日志到自己的oplog里。这意味着，假如出现故障，任意提升为主节点的从节点都会有一个oplog。
+从节点使用长轮训来立即应用从主节点复制的oplog记录。长轮训意味着从节点向主节点发送了个的长请求。当主节点接受修改时，它会立即响应等待的请求。因此，从节点将几乎做到的实时更新。
+--心跳和故障转移
+可复制集便于实现选举和灾备，默认情况下，每个可复制集成员会每隔2秒ping一次索引的其他成员。这样系统就可以判断自己的健康状态。
+rs.status()  里面的“”member“.health: 查看成员的状态1表示健康，0 表示无应答。
+有一些特殊情况，从节点和裁判都被杀死的情况，选中的主节点还在，但是没有其他节点--最初的节点只有一个是健康状态。此时，主节点会降级为从节点。这是因为如果是网络分区等原因导致心跳失败，则其他节点将会仍然在线。如果裁判和从节点仍然正常工作，并且可以看到彼此，则根据大多数原则，剩余的从节点会变成主节点。如果主节点不让位，那么就会有两个主节点的问题。
+--管理
+对于所有自动化功能，可复制集包含一些潜在的复杂配置参数。在下面的内容里。
+根据的上面创建实例	
+mongod --replSet myapp --dbpath ~/node1 --port 40000
+mongod --replSet myapp --dbpath ~/node2 --port 40001
+mongod --replSet myapp --dbpath ~/arbiter --port 40002
+-- 配置集群数据
+> config = {_id: "myapp", members : []}
+{ "_id" : "myapp", "members" : [ ] }
+> config.members.push({_id: 0, host:"localhost:40000"})
+1
+> config.members.push({_id: 1, host:"localhost:40001"})
+2
+> config.members.push({_id: 2, host:"localhost:40002", arbiterOnly: true})
+3
+> rs.initiate(config) -- 可以吧文档作为第一个参数传递给rs.initiate() 来初始化可复制集合。
+理论上此配置文档上包含一个_id,它存储的是可复制集的名字。一个指定3~50个成员的数组，一个指定全局设置的子文档。这个文档需要一个_id来匹配可复制集的名字。初始命令将会检验每个使用replSet启动的成员节点。每个可复制集members需要一个_id,这个_id由从0开始的自增整数组成。另外还需要一个host字段存储主机名和可选端口字段。
+也可以用下面来启动可复制集
+myapp:PRIMARY> use admin
+switched to db admin
+myapp:PRIMARY> db.runCommand({replSetInitiate:config})
+一旦初始化，每个集合成员都存储这个配置的副本到本地local数据的system.replset集合里。
+myapp:PRIMARY> use local
+switched to db local
+myapp:PRIMARY> show collections
+oplog.rs
+replset.election
+replset.initialSyncId
+replset.minvalid
+replset.oplogTruncateAfterPoint
+startup_log
+system.replset
+system.rollback.id
+myapp:PRIMARY> db.system.replset.find()
+{ "_id" : "myapp", "version" : 1, "term" : 2, "protocolVersion" : NumberLong(1), "writeConcernMajorityJournalDefault" : true, "members" : [ { "_id" : 0, "host" : "localhost:40000", "arbiterOnly" : false, "buildIndexes" : true, "hidden" : false, "priority" : 1, "tags" : {  }, "slaveDelay" : NumberLong(0), "votes" : 1 } ], "settings" : { "chainingAllowed" : true, "heartbeatIntervalMillis" : 2000, "heartbeatTimeoutSecs" : 10, "electionTimeoutMillis" : 10000, "catchUpTimeoutMillis" : -1, "catchUpTakeoverDelayMillis" : 30000, "getLastErrorModes" : {  }, "getLastErrorDefaults" : { "w" : 1, "wtimeout" : 0 }, "replicaSetId" : ObjectId("607af6bc3135ca8ee34e0719") } }
+myapp:PRIMARY> db.system.replset.find().pretty()
+{
+        "_id" : "myapp",
+        "version" : 1,    -- 可以查看到此文档有个版本号
+        "term" : 2,
+        "protocolVersion" : NumberLong(1),
+        "writeConcernMajorityJournalDefault" : true,
+        "members" : [
+                {
+                        "_id" : 0,
+                        "host" : "localhost:40000",
+                        "arbiterOnly" : false,
+                        "buildIndexes" : true,
+                        "hidden" : false,
+                        "priority" : 1,
+                        "tags" : {
+
+                        },
+                        "slaveDelay" : NumberLong(0),
+                        "votes" : 1
+                }
+        ],
+        "settings" : {
+                "chainingAllowed" : true,
+                "heartbeatIntervalMillis" : 2000,
+                "heartbeatTimeoutSecs" : 10,
+                "electionTimeoutMillis" : 10000,
+                "catchUpTimeoutMillis" : -1,
+                "catchUpTakeoverDelayMillis" : 30000,
+                "getLastErrorModes" : {
+
+                },
+                "getLastErrorDefaults" : {
+                        "w" : 1,
+                        "wtimeout" : 0
+                },
+                "replicaSetId" : ObjectId("607af6bc3135ca8ee34e0719")
+        }
+}
+
+--  rs.conf() 访问当前可复制集群的配置
+记住，每当重新配置可复制集，都会导致选举新的主节点，所有的客户端都会关闭。这样可以确保客户端不会写数据到从节点上。
+
+
+myapp:SECONDARY> db.system.replset.find().pretty()
+{
+        "_id" : "myapp",
+        "version" : 3,
+        "term" : 2,
+        "protocolVersion" : NumberLong(1),
+        "writeConcernMajorityJournalDefault" : true,
+        "members" : [
+                {
+	配置文档参数:
+	        "_id" : 0, ----------（必备）唯一的自增整数，用来表示成员Id,从0开始，而且必须递增=
+                        "host" : "localhost:40000",-------（必备）存储主机的名字和端口，
+                        "arbiterOnly" : false,	-- bool值，表示这个成员是不是裁判。裁判值存储配置信息。
+                        "buildIndexes" : true,	-- 用来决定此成员是否构建索引，只有当次成员从来不会变成主节点的时才会设置false!!!!!!
+                        "hidden" : false,	-- 用isMaster命令时查询不会出现应答消息。
+                        "priority" : 1,		-- 其数值指定此节点被选举为主节点的优先级。对于可复制集，开始和故障时都会尝试选举新的主节点，它可以帮助简化选举出最强的机器成为主节点。有时候我们把这个值设置为0，让某个节点永远不会成为主节点                        
+	        "tags" : {		-- 包含键值对的集合文档，通常用来区分某个数据中心的成员或服务器机房位置。标签用来指定写关注点的粒度和读设置。tags文档里，输入的值必须是字符串。
+
+                        },
+                        "slaveDelay" : NumberLong(0),	-- 从节点与主节点复制数据的延迟时间。次参数只能用在从来不会称为主节点的机器上。
+                        "votes" : 1		-- 默认情况下所有的可复制集成员独有一个投票机会。可允许给某个成员投多票。
+                },
+                {
+                        "_id" : 1,
+                        "host" : "localhost:40001"
+                },
+                {
+                        "_id" : 2,
+                        "host" : "localhost:40002",
+                        "arbiterOnly" : true
+                }
+        ],
+}
+
+        "settings" : {
+                "chainingAllowed" : true,
+                "heartbeatIntervalMillis" : 2000,
+                "heartbeatTimeoutSecs" : 10,
+                "electionTimeoutMillis" : 10000,
+                "catchUpTimeoutMillis" : -1,
+                "catchUpTakeoverDelayMillis" : 30000,
+                "getLastErrorModes" : {		-- 为getLaseError()命令定义了额外模式的文档。这个功能依赖于可复制集的标签tags.
+
+                },
+                "getLastErrorDefaults" : {		-- 当客户端无参数调用getLastError()时使用一个指定默认参数的文档。这个选项应该仔细使用，因为它也可以在驱动里设置全局的默认getLastError()
+					-- 这里表达的是写入操作在指定500ms内复制到至少2个成员上
+                        "w" : 2,
+                        "wtimeout" : 500
+                },
+                "replicaSetId" : ObjectId("607af6bc3135ca8ee34e0719")
+        }
+}
+
+--可复制集状态
+rs.status() -> mebres-> stateStr -- 可以查看可复制集状态
+当所有的节点在位移状态1， 2， 7, 并且至少有一个节点是主节点时，可以认为可复制稳定并且在线。
+状态 	状态字符串 	备注
+0 	STARTUP		表示可复制集正在通过ping与其他节点成员写书并共享配置数据
+1	PRIMARY 		这是主节点。可复制集永远只有一个主节点
+2	SECONDARY	这是个从节点，为只读节点，这个节点如果它的优先级大于0，并且没有被标记为隐藏(hidden)模式，则可能在故障时候变成主节点。
+3	RECOVERING	此节点现在无法读/写。通常在故障转移或者添加新节点后看到此状态，当恢复时，数据文件正在同步；可以通过同步查看节点的日志文件来验证它。
+4	FATAL		网络仍然在连接，但是节点对ping没有响应。通常这表示该节点出现了致命错误。
+5	STARTUP2		同步的初始状态
+6 	UNKNOWN	还没有建立网络连接
+7	ARBITER		此节点是裁判
+8	DOWN		节点可以访问，而且某些点上是稳定的，但是当前不相应心跳ping消息
+9	ROLLBACK	正在回滚
+10	REMOVED	该节点曾经是可复制集的成员，但是现在已经删除了
+
+恢复时在故障后恢复可复制集到最初状态的过程
+总体上有2个失败类型要处理
+1. 干净失败。此时该节点的数据文件仍然是完整的。
+2. 绝对失败。此时节点的数据文件要么丢失，要么冲突。
+
+--驱动与复制
+如果使用MongoDB的复制机制，就需要知道几个应用相关的主题。
+1. 首先就是连接与故障转移。	对于驱动来说，最重要的是isMaster自动被设置为true，表示该节点是独立的节点，或者是主从复制或可复制集中的主节点。
+！要记住重要的一点，虽然可复制集的故障转移是自动的，但驱动不会隐藏故障发生的事实.处理过程如下：主节点故障或者选举新的主节点。后续的请求会发现socket连接已经破坏了，驱动会抛出一个连接异常并关闭任意数据库的socket连接。接下来是应用程序开发者决定接下来的处理工作了，这个决定依赖于执行的操作和应用的特定需求。
+2，然后就是写关注点， 它允许我们决定在应用继续之前什么程度下的写数据应该被复制。
+   写关注点通过允许开发者在收到答复之前指定写请求应该被复制的程度，并且允许应用程序继续执行。从技术上讲，它通过getLasetError命令上的两个参数控制写关注点: w和wtimeout, w:表示最新的写请求应该被复制到的服务器数量; wtimeout表示如果写请求无法复制到其他节点的超时毫秒数，超时此时间就会返回错误。
+记住！使用w值大于1的写关注点会带来额外的延迟。可配置的谢关注点本质上允许的我们在速度和持久性之间做出平衡。如果再启用日志，则W的值为1时基本满足绝大多数应用的需求。换句话说，对于日志和分析，应该一起禁用日志和写关注点，职以来复制来提供持久性。
+3. 接下来的主题是读伸缩，允许应用在复制集群里多台机器分散读请求压力。
+对于读伸缩来说，复制数据库时很好的解决方案。如果单个服务器无法处理应用的读压力，就可以吧查询请求路由到可复制集中的多台服务器中。记住！主节点读取偏好是唯一一个可以确保读一直的模式。写请求首先在主节点完成。因为更新从服务器有些延迟，所以可能在从节点无法找到刚刚在主节点写入的文档数据。
